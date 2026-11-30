@@ -52,12 +52,15 @@ public partial class FinanceService
             .SumAsync(s => (decimal?)s.Price, cancellationToken) ?? 0;
         AddIncome(FinanceIncomeRules.LiveGoatSaleLabel, goatSalesTotal);
 
-        // Manual Cash received only — module-generated rows (GoatSale, etc.) are counted above.
+        // Manual Cash received only — module-generated rows (GoatSale, Products, etc.) are counted above.
         var incomeRows = await _context.Incomes.AsNoTracking()
             .Where(i => i.Date >= from && i.Date < endExclusive && i.SourceType == null)
             .Select(i => new { i.Type, i.Amount })
             .ToListAsync(cancellationToken);
-        foreach (var g in incomeRows.GroupBy(i => i.Type))
+        foreach (var g in incomeRows
+                     .Where(i => !string.Equals(i.Type, FinanceIncomeRules.LiveGoatSaleLabel, StringComparison.OrdinalIgnoreCase)
+                                 && !string.Equals(i.Type, FinanceIncomeRules.LegacyMilkLabel, StringComparison.OrdinalIgnoreCase))
+                     .GroupBy(i => i.Type))
             AddIncome(g.Key, g.Sum(x => x.Amount));
 
         var invoices = await _context.CustomerInvoices.AsNoTracking()

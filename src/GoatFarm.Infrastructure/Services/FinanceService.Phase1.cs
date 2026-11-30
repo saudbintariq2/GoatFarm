@@ -400,6 +400,31 @@ public partial class FinanceService
         return map;
     }
 
+    /// <summary>Legacy imports sometimes created a second Income row for the same goat sale already in GoatSales.</summary>
+    private async Task RemoveOrphanDuplicateGoatSaleIncomesAsync(CancellationToken cancellationToken)
+    {
+        var canonicalIncomeIds = await _context.GoatSales.AsNoTracking()
+            .Where(s => s.IncomeId != null)
+            .Select(s => s.IncomeId!.Value)
+            .ToHashSetAsync(cancellationToken);
+        var orphans = (await _context.Incomes
+            .Where(i => i.SourceType == null && i.Amount > 0)
+            .ToListAsync(cancellationToken))
+            .Where(i => string.Equals(i.Type, FinanceIncomeRules.LiveGoatSaleLabel, StringComparison.OrdinalIgnoreCase)
+                        || i.Type.Contains("goat", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var dup in orphans.Where(i => !canonicalIncomeIds.Contains(i.Id)))
+        {
+            var matchesSale = await _context.GoatSales.AsNoTracking()
+                .AnyAsync(s => s.Date == dup.Date && s.Price == dup.Amount, cancellationToken);
+            if (!matchesSale) continue;
+            await _cashMovement.RemoveAsync($"fin-income:{dup.Id}", cancellationToken);
+            _context.Incomes.Remove(dup);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<RelinkUnpostedMoneyResultViewModel> RelinkUnpostedMoneyAsync(
         RelinkUnpostedMoneyViewModel model, CancellationToken cancellationToken = default)
     {
@@ -408,7 +433,10 @@ public partial class FinanceService
             ?? throw new InvalidOperationException("Selected account was not found.");
 
         if (!model.DryRun)
+        {
+            await RemoveOrphanDuplicateGoatSaleIncomesAsync(cancellationToken);
             await _cashMovement.CoalesceDuplicateRowsAsync(cancellationToken);
+        }
 
         var incomeAccountById = await _context.GoatSales.AsNoTracking()
             .Where(s => s.IncomeId != null && s.AccountId != null)

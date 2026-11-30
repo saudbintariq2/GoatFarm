@@ -111,4 +111,60 @@ public class FinanceLedgerPostingTests
         var stmt = await finance.GetStatementAsync(TestDb.Today, TestDb.Today);
         Assert.Equal(45_200, stmt.Income);
     }
+
+    [Fact]
+    public async Task Statement_ExcludesLegacyDuplicateGoatIncome_G2()
+    {
+        var (db, _, finance) = Create();
+        db.GoatSales.Add(new GoatSale { Tag = "S-301", Date = TestDb.Today, Price = 45_000, Breed = "Tedda" });
+        db.Incomes.Add(new Income
+        {
+            Type = "Live goat sale",
+            Amount = 45_000,
+            Date = TestDb.Today,
+            SourceType = null
+        });
+        await db.SaveChangesAsync();
+
+        var stmt = await finance.GetStatementAsync(TestDb.Today, TestDb.Today);
+        Assert.Equal(45_000, stmt.Income);
+    }
+
+    [Fact]
+    public async Task Relink_RemovesOrphanDuplicateGoatIncome()
+    {
+        var (db, goats, finance) = Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Bank", Kind = MoneyAccountKind.Bank, IsActive = true });
+        db.Goats.Add(new Goat { Tag = "S-301", Breed = "Tedda", Gender = GoatGender.Female, Status = GoatStatus.Dry, PurchasePrice = 1 });
+        await db.SaveChangesAsync();
+        var bank = await db.MoneyAccounts.FirstAsync();
+
+        await goats.RecordSaleAsync(new RecordSaleViewModel
+        {
+            Tag = "S-301",
+            Date = TestDb.Today,
+            Price = 45_000,
+            AccountId = bank.Id
+        });
+
+        db.Incomes.Add(new Income
+        {
+            Type = "Live goat sale",
+            Amount = 45_000,
+            Date = TestDb.Today,
+            SourceType = null
+        });
+        await db.SaveChangesAsync();
+        Assert.Equal(2, await db.Incomes.CountAsync());
+
+        await finance.RelinkUnpostedMoneyAsync(new Application.ViewModels.Finance.RelinkUnpostedMoneyViewModel
+        {
+            DefaultAccountId = bank.Id,
+            DryRun = false
+        });
+
+        Assert.Single(await db.Incomes.Where(i => i.Type == "Live goat sale").ToListAsync());
+        var stmt = await finance.GetStatementAsync(TestDb.Today, TestDb.Today);
+        Assert.Equal(45_000, stmt.Income);
+    }
 }
