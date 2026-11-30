@@ -18,11 +18,13 @@ public static class IdentitySeedHelper
 
     public const string AdminEmailKey = "ADMIN_EMAIL";
     public const string AdminPasswordKey = "ADMIN_PASSWORD";
+    public const string Admin2EmailKey = "ADMIN2_EMAIL";
+    public const string Admin2PasswordKey = "ADMIN2_PASSWORD";
+    public const string Admin2NameKey = "ADMIN2_NAME";
 
     /// <summary>
-    /// Live servers: the owner admin comes only from ADMIN_EMAIL / ADMIN_PASSWORD. With no users at all and no
-    /// variables set, startup stops with a clear message instead of creating a guessable account. A leftover
-    /// placeholder admin@goatfarm.local is locked out as soon as another admin exists.
+    /// Live servers: admins come from ADMIN_EMAIL / ADMIN_PASSWORD and optional ADMIN2_*.
+    /// With no users at all and no variables set, startup stops instead of creating a guessable account.
     /// Development: the local placeholder admin is created as before.
     /// </summary>
     public static async Task SeedAdminAsync(
@@ -37,21 +39,35 @@ public static class IdentitySeedHelper
         var password = configuration[AdminPasswordKey];
         var configured = !string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(password);
 
+        var email2 = configuration[Admin2EmailKey]?.Trim();
+        var password2 = configuration[Admin2PasswordKey];
+        var configured2 = !string.IsNullOrWhiteSpace(email2) && !string.IsNullOrWhiteSpace(password2);
+        var name2 = configuration[Admin2NameKey]?.Trim();
+
         if (configured)
             await EnsureAdminAsync(userManager, email!, password!, "Administrator", resetAdminPassword, logger);
         else if (isDevelopment)
             await EnsureAdminAsync(userManager, DevAdminEmail, DevAdminPassword, "Administrator", resetAdminPassword, logger);
-        else if (!await userManager.Users.AnyAsync(cancellationToken))
+        else if (!configured2 && !await userManager.Users.AnyAsync(cancellationToken))
             throw new InvalidOperationException(
-                $"No users exist. Set {AdminEmailKey} and {AdminPasswordKey} in the server (Railway) variables to create the owner admin.");
+                $"No users exist. Set {AdminEmailKey}+{AdminPasswordKey} and/or {Admin2EmailKey}+{Admin2PasswordKey} on the server (Railway) and redeploy.");
+
+        if (configured2)
+        {
+            if (configured && string.Equals(email, email2, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"{Admin2EmailKey} must differ from {AdminEmailKey}.");
+            await EnsureAdminAsync(userManager, email2!, password2!, name2 ?? "Farm administrator", resetAdminPassword, logger);
+        }
+        else if (!isDevelopment && !configured2 && (!string.IsNullOrWhiteSpace(email2) || !string.IsNullOrWhiteSpace(password2)))
+            logger?.LogWarning("Ignored partial {EmailKey}/{PasswordKey} — set both to create the second admin.", Admin2EmailKey, Admin2PasswordKey);
 
         if (isDevelopment) return;
         await LockPlaceholderWhenSupersededAsync(userManager, logger, cancellationToken);
-        if (configured)
-            await LockPlaceholderAdminAsync(userManager, email!, logger);
+        if (configured || configured2)
+            await LockPlaceholderInProductionAsync(userManager, logger);
         else if (await userManager.FindByEmailAsync(DevAdminEmail) is not null)
             logger?.LogCritical(
-                "The placeholder admin {Email} exists on this server. Set {EmailKey} and {PasswordKey} and restart: the owner admin is created and the placeholder is locked.",
+                "The placeholder admin {Email} exists on this server. Set {EmailKey} and {PasswordKey} and restart: farm admins are created and the placeholder is locked.",
                 DevAdminEmail, AdminEmailKey, AdminPasswordKey);
     }
 

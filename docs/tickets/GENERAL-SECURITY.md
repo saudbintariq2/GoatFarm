@@ -36,6 +36,22 @@ Track every **G\*** item from the Developer Fix List. Update **Status** when ver
 | Login / session | `AccountController.cs`, `Program.cs` (lockout) |
 | Assistant | `AssistantController.cs`, `_AssistantPanel.cshtml`, `Features:AssistantEnabled` |
 
+## Production login (2 admins)
+
+Set on Railway (never commit passwords to git):
+
+| Variable | Example |
+|----------|---------|
+| `ADMIN_EMAIL` | Primary owner email |
+| `ADMIN_PASSWORD` | Strong password (Identity rules apply) |
+| `ADMIN2_EMAIL` | Second admin email (must differ) |
+| `ADMIN2_PASSWORD` | Strong password |
+| `ADMIN2_NAME` | Optional display name (default: "Farm administrator") |
+
+Redeploy after changes. To force passwords to match env again, set `Seed:ResetAdminPassword=true` once, redeploy, then set it back to `false`.
+
+`admin@goatfarm.local` stays blocked on production (`Security:AllowSeedAdminLogin=false`).
+
 ## Ops-only (cannot be closed in git alone)
 
 1. Owner account + password policy communication.
