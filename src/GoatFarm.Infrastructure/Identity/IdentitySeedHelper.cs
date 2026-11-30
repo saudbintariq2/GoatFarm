@@ -41,7 +41,7 @@ public static class IdentitySeedHelper
         UserManager<ApplicationUser> userManager,
         IConfiguration configuration,
         bool isDevelopment,
-        bool resetAdminPassword = true,
+        bool resetAdminPassword = false,
         ILogger? logger = null,
         CancellationToken cancellationToken = default)
     {

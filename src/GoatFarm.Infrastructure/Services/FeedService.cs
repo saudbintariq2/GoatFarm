@@ -1042,6 +1042,30 @@ public class FeedService : IFeedService
         }
     }
 
+    /// <summary>Clears stale feed-short alerts when today's usage rows show no shortfall (S2).</summary>
+    private async Task ResyncFeedShortageAlertsWithTodayUsageAsync(CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var alerts = await FarmAlertStore.LoadAsync(_context, cancellationToken);
+        var shortKeys = alerts.Where(a => a.Key.StartsWith("feed-short:", StringComparison.Ordinal)).Select(a => a.Key).ToList();
+        if (shortKeys.Count == 0) return;
+
+        var todayShortfalls = (await _context.FeedUsageRecords.AsNoTracking()
+                .Where(u => u.Date == today && u.ShortfallKg > 0.05m)
+                .ToListAsync(cancellationToken))
+            .GroupBy(u => u.FeedType, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.ShortfallKg), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var key in shortKeys)
+        {
+            var feedType = key["feed-short:".Length..];
+            if (!todayShortfalls.TryGetValue(feedType, out var shortKg) || shortKg <= 0.05m)
+                await FarmAlertStore.ClearAsync(_context, key, cancellationToken);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<StockCheckResultViewModel> SaveStockCheckAsync(SaveStockCheckViewModel model, CancellationToken cancellationToken = default)
 
     {
@@ -1697,6 +1721,7 @@ public class FeedService : IFeedService
 
         await _context.SaveChangesAsync(cancellationToken);
         await ClearShortageAlertsForStockedFeedsAsync(cancellationToken);
+        await ResyncFeedShortageAlertsWithTodayUsageAsync(cancellationToken);
 
         return new FeedStockRebuildViewModel
 

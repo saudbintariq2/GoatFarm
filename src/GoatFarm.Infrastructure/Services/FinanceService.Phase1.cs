@@ -305,6 +305,8 @@ public partial class FinanceService
     /// <summary>Rebuild feed store stock from purchases and usage, then recompute integrity (G5/S2).</summary>
     public async Task<FinanceIntegrityViewModel> RefreshBooksAsync(CancellationToken cancellationToken = default)
     {
+        await RemoveOrphanDuplicateGoatSaleIncomesAsync(cancellationToken);
+        await _cashMovement.CoalesceDuplicateRowsAsync(cancellationToken);
         await _feedService.RebuildFeedStockAsync(cancellationToken);
         return await GetIntegrityCheckAsync(cancellationToken);
     }

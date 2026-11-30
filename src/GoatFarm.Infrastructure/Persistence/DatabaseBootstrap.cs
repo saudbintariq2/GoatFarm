@@ -76,6 +76,18 @@ public static class DatabaseBootstrap
             await SettingsSeedHelper.SeedDefaultsAsync(context, cancellationToken);
             await provider.GetRequiredService<ILookupService>().EnsureDefaultsAsync(cancellationToken);
 
+            if (!isDevelopment &&
+                configuration.GetValue("Seed:RefreshBooksOnStartup", false))
+            {
+                logger.LogInformation("Refreshing farm books after deploy (feed stock + finance integrity)...");
+                var finance = provider.GetRequiredService<IFinanceService>();
+                var after = await finance.RefreshBooksAsync(cancellationToken);
+                logger.LogInformation(
+                    "Books refresh finished: {Critical} critical, {Warnings} warnings.",
+                    after.CriticalCount,
+                    after.WarningCount);
+            }
+
             if (isDevelopment &&
                 string.Equals(configuration["Seed:DemoData"], "true", StringComparison.OrdinalIgnoreCase))
             {
