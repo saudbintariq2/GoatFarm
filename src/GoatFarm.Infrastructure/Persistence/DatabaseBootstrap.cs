@@ -60,6 +60,8 @@ public static class DatabaseBootstrap
                 resetAdminPassword: resetAdminPassword,
                 logger: logger,
                 cancellationToken: cancellationToken);
+            if (!isDevelopment)
+                await IdentitySeedHelper.LockPlaceholderWhenSupersededAsync(userManager, logger, cancellationToken);
 
             if (isDevelopment &&
                 string.Equals(configuration["Seed:EnsureDevUser"], "true", StringComparison.OrdinalIgnoreCase))

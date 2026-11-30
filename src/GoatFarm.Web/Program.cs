@@ -65,6 +65,11 @@ if (builder.Environment.IsDevelopment())
 #endif
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromDays(365);
+    options.IncludeSubDomains = true;
+});
 
 builder.Services.AddScoped<IPermissionService, PermissionService>();
 

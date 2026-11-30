@@ -2520,8 +2520,9 @@ public partial class BreedingService : IBreedingService
         var rates = new Dictionary<int, (int Scanned, int Pregnant, int Waiting, decimal? Rate)>();
         foreach (var b in bucks)
             rates[b.Id] = await _farmMetrics.PregnancyRateAsync(b.Id, birthBatchName: null, cancellationToken);
+        var sireCounts = await _farmMetrics.BuckSireCountsByTagAsync(today, cancellationToken);
         return BreedingPageAssembler.BuildBuckRows(
-            bucks, live, kiddingsYear, kiddingsAll, bornKids, emptyByBuckTag, buckChecks, groups, today, rates);
+            bucks, live, kiddingsYear, kiddingsAll, bornKids, emptyByBuckTag, buckChecks, groups, today, rates, sireCounts);
     }
 
     /// <summary>B4 — adult does eligible for buck groups (no kids, bucks, or very young does).</summary>

@@ -8,6 +8,7 @@ using GoatFarm.Domain.Constants;
 using GoatFarm.Domain.Entities;
 using GoatFarm.Domain.Enums;
 using GoatFarm.Infrastructure.Persistence;
+using GoatFarm.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace GoatFarm.Infrastructure.Services.Extended;
@@ -17,13 +18,20 @@ public class ProductsService : IProductsService
     private readonly GoatFarmDbContext _context;
     private readonly ILedgerService _ledger;
     private readonly IFarmMetricsService _farmMetrics;
+    private readonly ICashMovementService _cashMovement;
     private readonly string _deviceCode;
 
-    public ProductsService(GoatFarmDbContext context, ILedgerService ledger, IConfiguration configuration, IFarmMetricsService farmMetrics)
+    public ProductsService(
+        GoatFarmDbContext context,
+        ILedgerService ledger,
+        IConfiguration configuration,
+        IFarmMetricsService farmMetrics,
+        ICashMovementService? cashMovement = null)
     {
         _context = context;
         _ledger = ledger;
         _farmMetrics = farmMetrics;
+        _cashMovement = cashMovement ?? new CashMovementService(context);
         _deviceCode = configuration["ApplicationSettings:DeviceCode"] ?? "K7Q";
     }
 
@@ -1164,22 +1172,20 @@ public class ProductsService : IProductsService
             await _context.SaveChangesAsync(cancellationToken);
             row.ExpenseId = expense.Id;
 
-            var tx = new LedgerTransaction
-            {
-                Date = model.Date,
-                Kind = LedgerTransactionKind.Expense,
-                AccountId = paidFrom!.Id,
-                Amount = model.Cost,
-                Category = expenseType,
-                Reference = $"fin-expense:{expense.Id}",
-                Notes = $"Transport {refNo} · {model.ShipmentType} · {from} to {to}",
-                CreatedDate = DateTime.UtcNow,
-                UpdatedDate = DateTime.UtcNow
-            };
-            _context.LedgerTransactions.Add(tx);
-            paidFrom.OpeningBalanceLocked = true;
+            await _cashMovement.SyncAsync(
+                $"fin-expense:{expense.Id}",
+                model.Date,
+                model.Cost,
+                paidFrom!.Id,
+                LedgerTransactionKind.Expense,
+                expenseType,
+                $"Transport {refNo} · {model.ShipmentType} · {from} to {to}",
+                cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
-            row.LedgerTransactionId = tx.Id;
+            row.LedgerTransactionId = await _context.LedgerTransactions.AsNoTracking()
+                .Where(t => t.Reference == $"fin-expense:{expense.Id}")
+                .Select(t => t.Id)
+                .FirstOrDefaultAsync(cancellationToken);
         }
 
         row.UpdatedDate = DateTime.UtcNow;

@@ -890,7 +890,8 @@ internal static class BreedingPageAssembler
         IReadOnlyList<BuckHealthCheck> buckChecks,
         IReadOnlyList<BreedingGroupDto> groups,
         DateOnly today,
-        IReadOnlyDictionary<int, (int Scanned, int Pregnant, int Waiting, decimal? Rate)>? pregnancyRates = null)
+        IReadOnlyDictionary<int, (int Scanned, int Pregnant, int Waiting, decimal? Rate)>? pregnancyRates = null,
+        IReadOnlyDictionary<string, BuckSireDoeCounts>? sireCounts = null)
     {
         var doesWithBuck = BreedingGroupHelper.DoesWithBuckIn(groups, live.ToDictionary(g => g.Id), today);
         return bucks.Select(x =>
@@ -908,9 +909,11 @@ internal static class BreedingPageAssembler
             var checkOk = buckStatus.IsOk;
             var carrying = live.Count(z => PregnancyRules.IsConfirmedPregnant(z) &&
                 string.Equals(z.BuckTag, x.Tag, StringComparison.OrdinalIgnoreCase));
-            var withBuck = live.Count(z =>
-                doesWithBuck.Contains(z.Id) &&
-                string.Equals(z.BuckTag, x.Tag, StringComparison.OrdinalIgnoreCase));
+            var withBuck = sireCounts is not null && sireCounts.TryGetValue(x.Tag, out var sc)
+                ? sc.ActiveCrossTotal
+                : live.Count(z =>
+                    doesWithBuck.Contains(z.Id) &&
+                    string.Equals(z.BuckTag, x.Tag, StringComparison.OrdinalIgnoreCase));
             var kidYr = kiddingsYear.Count(k =>
                 (k.BreedingEvent?.Buck?.Tag ?? k.BreedingEvent?.BuckTagText ?? "")
                     .Equals(x.Tag, StringComparison.OrdinalIgnoreCase));

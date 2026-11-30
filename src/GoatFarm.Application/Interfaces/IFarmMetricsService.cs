@@ -49,4 +49,8 @@ public interface IFarmMetricsService
         int? buckId = null,
         string? birthBatchName = null,
         CancellationToken cancellationToken = default);
+
+  Task<IReadOnlyDictionary<string, BuckSireDoeCounts>> BuckSireCountsByTagAsync(
+        DateOnly? today = null,
+        CancellationToken cancellationToken = default);
 }

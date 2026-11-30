@@ -407,6 +407,16 @@ public partial class FinanceService
         var account = await _context.MoneyAccounts.FirstOrDefaultAsync(a => a.Id == model.DefaultAccountId && a.IsActive, cancellationToken)
             ?? throw new InvalidOperationException("Selected account was not found.");
 
+        if (!model.DryRun)
+            await _cashMovement.CoalesceDuplicateRowsAsync(cancellationToken);
+
+        var incomeAccountById = await _context.GoatSales.AsNoTracking()
+            .Where(s => s.IncomeId != null && s.AccountId != null)
+            .ToDictionaryAsync(s => s.IncomeId!.Value, s => s.AccountId!.Value, cancellationToken);
+        var expenseAccountById = await _context.TransportShipments.AsNoTracking()
+            .Where(t => t.ExpenseId != null && t.PaidFromAccountId != null)
+            .ToDictionaryAsync(t => t.ExpenseId!.Value, t => t.PaidFromAccountId!.Value, cancellationToken);
+
         var linkedRefs = await _context.LedgerTransactions.AsNoTracking()
             .Where(t => t.Reference != null)
             .Select(t => t.Reference!)
@@ -446,7 +456,8 @@ public partial class FinanceService
             {
                 var key = $"fin-income:{i.Id}";
                 if (have.Contains(key)) continue;
-                await SyncCashMovementAsync(key, i.Date, i.Amount, model.DefaultAccountId, LedgerTransactionKind.Income,
+                var accountId = incomeAccountById.GetValueOrDefault(i.Id, model.DefaultAccountId);
+                await SyncCashMovementAsync(key, i.Date, i.Amount, accountId, LedgerTransactionKind.Income,
                     "Linked income", i.Type, cancellationToken);
                 income++;
                 have.Add(key);
@@ -456,7 +467,8 @@ public partial class FinanceService
             {
                 var key = $"fin-expense:{e.Id}";
                 if (have.Contains(key)) continue;
-                await SyncCashMovementAsync(key, e.Date, e.Amount, model.DefaultAccountId, LedgerTransactionKind.Expense,
+                var expAcct = expenseAccountById.GetValueOrDefault(e.Id, model.DefaultAccountId);
+                await SyncCashMovementAsync(key, e.Date, e.Amount, expAcct, LedgerTransactionKind.Expense,
                     "Linked expense", e.Type, cancellationToken);
                 expense++;
                 have.Add(key);
@@ -704,11 +716,9 @@ public partial class FinanceService
                 ap = payablesNow;
             else
             {
-                var payroll = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, key, cancellationToken);
-                ap = payables.Where(p => p.Date < end && p.Status is PayableStatus.Open or PayableStatus.Partial
+                ap = payables.Where(p => p.Date >= start && p.Date < end && p.Status is PayableStatus.Open or PayableStatus.Partial
                                          && !p.Description.StartsWith("Loan", StringComparison.OrdinalIgnoreCase))
-                         .Sum(p => p.Amount - p.PaidAmount)
-                     + payroll.Sum(p => p.Balance);
+                    .Sum(p => p.Amount - p.PaidAmount);
             }
             rows.Add(new FinanceMonthlyClosingRowViewModel
             {

@@ -186,7 +186,7 @@ public class ReportsService : IReportsService
             : minDays.HasValue ? $"{minDays} d" : "—";
 
         var vaccDueTotal = vaccines.Sum(v => GetDueGoats(v, goats, vaccLog).Count);
-        var trend = BuildTrendRows(incomes, expenses, feedBuys, vaccineBuys, milkSales, ownerInv, range, employees, groupBy, preRevenue);
+        var trend = await BuildTrendRowsAsync(range, ownerInv, groupBy, preRevenue, cancellationToken);
 
         var finance = new ReportFinanceSectionViewModel
         {
@@ -1072,21 +1072,42 @@ public class ReportsService : IReportsService
         CancellationToken cancellationToken)
     {
         var sessions = await _context.MilkingSessions.AsNoTracking().ToListAsync(cancellationToken);
-        var medMonthly = _feedService.CalculateFarmMedicineMonthly();
-        var recurMonthly = _financeService.GetRecurringMonthlyTotal();
         var today = DateOnly.FromDateTime(DateTime.Today);
 
         var nowM = MonthHelper.CurrentMonthKey();
         var lastM = DateOnly.FromDateTime(DateTime.Today).AddMonths(-1).ToString("yyyy-MM");
         var yr = DateTime.Today.Year.ToString();
 
-        PeriodSum SumFor(string prefix) => SumPeriod(
-            prefix, incomes, expenses, feedBuys, vaccineBuys, milkSales, milkProd, sessions,
-            productSales, customerInvoices, ownerInv, deaths, allGoats, employees, medMonthly, recurMonthly, today);
+        async Task<PeriodSum> SumForAsync(string prefix)
+        {
+            if (prefix.Length == 4)
+            {
+                var year = int.Parse(prefix);
+                var from = new DateOnly(year, 1, 1);
+                var to = year == today.Year ? today : new DateOnly(year, 12, 31);
+                var stmt = await _financeService.GetStatementAsync(from, to, cancellationToken);
+                var put = ownerInv.Where(o => o.Date.Year == year).Sum(o => o.Amount);
+                var mp = milkProd.Where(x => x.Date.Year == year).Sum(x => x.Liters)
+                    + sessions.Where(s => s.Date.Year == year).Sum(s => Math.Max(0, s.Liters - s.RejectedLiters));
+                var dth = deaths.Count(x => x.Date.Year == year);
+                var brn = allGoats.Count(g => g.Source == GoatSource.Born && g.EventDate.Year == year);
+                return new PeriodSum(stmt.Income, stmt.Expense, stmt.Income - stmt.Expense, mp, put, dth, brn);
+            }
 
-        var a = SumFor(nowM);
-        var b = SumFor(lastM);
-        var y = SumFor(yr);
+            var monthStart = DateOnly.Parse(prefix + "-01");
+            var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+            var monthStmt = await _financeService.GetStatementAsync(monthStart, monthEnd, cancellationToken);
+            var monthPut = ownerInv.Where(o => o.Date >= monthStart && o.Date <= monthEnd).Sum(o => o.Amount);
+            var monthMp = milkProd.Where(x => x.Date >= monthStart && x.Date <= monthEnd).Sum(x => x.Liters)
+                + sessions.Where(s => s.Date >= monthStart && s.Date <= monthEnd).Sum(s => Math.Max(0, s.Liters - s.RejectedLiters));
+            var monthDth = deaths.Count(x => x.Date >= monthStart && x.Date <= monthEnd);
+            var monthBrn = allGoats.Count(g => g.Source == GoatSource.Born && g.EventDate >= monthStart && g.EventDate <= monthEnd);
+            return new PeriodSum(monthStmt.Income, monthStmt.Expense, monthStmt.Income - monthStmt.Expense, monthMp, monthPut, monthDth, monthBrn);
+        }
+
+        var a = await SumForAsync(nowM);
+        var b = await SumForAsync(lastM);
+        var y = await SumForAsync(yr);
 
         // Every money row here is income, expense, profit or owner funding.
         var rows = new (string Label, Func<PeriodSum, decimal> Get, bool Money, bool LowerIsGood)[]
@@ -1164,71 +1185,35 @@ public class ReportsService : IReportsService
     private static string FormatCompare(decimal v, bool money) =>
         money ? (v < 0 ? "– " : "") + DisplayHelper.FormatRs(Math.Abs(v)) : Math.Round(v).ToString("N0");
 
-    private (List<ReportTrendRowViewModel> Rows, decimal TIn, decimal TOut, decimal TPut, decimal TNet) BuildTrendRows(
-        IReadOnlyList<Income> incomes, IReadOnlyList<Expense> expenses,
-        IReadOnlyList<FeedPurchase> feedBuys, IReadOnlyList<VaccinePurchase> vaccineBuys,
-        IReadOnlyList<MilkSale> milkSales, IReadOnlyList<OwnerInvestment> ownerInv,
-        ReportRange range, IReadOnlyList<Employee> employees, string groupBy, bool preRevenue)
+    private async Task<(List<ReportTrendRowViewModel> Rows, decimal TIn, decimal TOut, decimal TPut, decimal TNet)> BuildTrendRowsAsync(
+        ReportRange range,
+        IReadOnlyList<OwnerInvestment> ownerInv,
+        string groupBy,
+        bool preRevenue,
+        CancellationToken cancellationToken)
     {
+        _ = preRevenue;
         var bucket = new Dictionary<string, (decimal Inc, decimal Out, decimal Put)>(StringComparer.Ordinal);
-        void AddTo(DateOnly? d, string field, decimal v)
-        {
-            if (!d.HasValue || !range.Test(d.Value)) return;
-            var key = KeyOf(d.Value.ToString("yyyy-MM-dd"), groupBy);
-            if (!bucket.TryGetValue(key, out var b)) b = (0, 0, 0);
-            bucket[key] = field switch
-            {
-                "inc" => (b.Inc + v, b.Out, b.Put),
-                "out" => (b.Inc, b.Out + v, b.Put),
-                _ => (b.Inc, b.Out, b.Put + v)
-            };
-        }
-
-        foreach (var x in milkSales) AddTo(x.Date, "inc", x.Amount);
-        foreach (var x in incomes) AddTo(x.Date, "inc", x.Amount);
-        foreach (var x in feedBuys) AddTo(x.Date, "out", x.Amount);
-        foreach (var x in vaccineBuys) AddTo(x.Date, "out", x.Amount);
-        foreach (var x in expenses) AddTo(x.Date, "out", x.Amount);
-        foreach (var x in ownerInv) AddTo(x.Date, "put", x.Amount);
-
-        var medMonthly = _feedService.CalculateFarmMedicineMonthly();
-        var recurMonthly = _financeService.GetRecurringMonthlyTotal();
-        decimal FixedForMonth(DateOnly monthStart) =>
-            medMonthly + recurMonthly + StaffSalaryAccrual.ForMonth(employees, monthStart);
 
         if (groupBy == "month")
         {
-            var mset = bucket.Keys.Select(k => k.Length >= 7 ? k[..7] : k).ToHashSet();
-            if (range.MonthCount == 1) mset.Add(MonthHelper.CurrentMonthKey());
-            else
+            for (var ms = new DateOnly(range.From.Year, range.From.Month, 1);
+                 ms <= range.To;
+                 ms = ms.AddMonths(1))
             {
-                for (var i = 0; i < range.MonthCount; i++)
-                {
-                    var t = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-i);
-                    var key = t.ToString("yyyy-MM");
-                    if (range.Test(DateOnly.FromDateTime(t))) mset.Add(key);
-                }
-            }
-            foreach (var k in mset)
-            {
-                if (!bucket.ContainsKey(k)) bucket[k] = (0, 0, 0);
-                var b = bucket[k];
-                var fixedAdd = DateOnly.TryParse(k + "-01", out var ms) ? FixedForMonth(ms) : medMonthly + recurMonthly;
-                bucket[k] = (b.Inc, b.Out + fixedAdd, b.Put);
+                var monthEnd = ms.AddMonths(1).AddDays(-1);
+                if (monthEnd > range.To) monthEnd = range.To;
+                var from = ms < range.From ? range.From : ms;
+                var stmt = await _financeService.GetStatementAsync(from, monthEnd, cancellationToken);
+                var put = ownerInv.Where(o => o.Date >= from && o.Date <= monthEnd).Sum(o => o.Amount);
+                bucket[ms.ToString("yyyy-MM")] = (stmt.Income, stmt.Expense, put);
             }
         }
         else
         {
-            var rangeDays = Math.Max(1, range.To.DayNumber - range.From.DayNumber + 1);
-            var rangeFixed = StaffSalaryAccrual.ForRange(employees, range.From, range.To)
-                + medMonthly * range.MonthCount
-                + recurMonthly * range.MonthCount;
-            var share = groupBy == "day" ? rangeFixed / rangeDays : rangeFixed / rangeDays * 7;
-            foreach (var k in bucket.Keys.ToList())
-            {
-                var b = bucket[k];
-                bucket[k] = (b.Inc, b.Out + share, b.Put);
-            }
+            var stmt = await _financeService.GetStatementAsync(range.From, range.To, cancellationToken);
+            var put = ownerInv.Where(o => range.Test(o.Date)).Sum(o => o.Amount);
+            bucket[KeyOf(range.From.ToString("yyyy-MM-dd"), groupBy)] = (stmt.Income, stmt.Expense, put);
         }
 
         var limit = groupBy switch { "day" => 90, "week" => 53, _ => 36 };

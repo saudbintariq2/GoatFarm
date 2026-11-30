@@ -46,12 +46,26 @@ public static class IdentitySeedHelper
                 $"No users exist. Set {AdminEmailKey} and {AdminPasswordKey} in the server (Railway) variables to create the owner admin.");
 
         if (isDevelopment) return;
+        await LockPlaceholderWhenSupersededAsync(userManager, logger, cancellationToken);
         if (configured)
             await LockPlaceholderAdminAsync(userManager, email!, logger);
         else if (await userManager.FindByEmailAsync(DevAdminEmail) is not null)
             logger?.LogCritical(
                 "The placeholder admin {Email} exists on this server. Set {EmailKey} and {PasswordKey} and restart: the owner admin is created and the placeholder is locked.",
                 DevAdminEmail, AdminEmailKey, AdminPasswordKey);
+    }
+
+    /// <summary>G6 — lock seed admin whenever another admin account exists (owner created in Settings).</summary>
+    public static async Task LockPlaceholderWhenSupersededAsync(
+        UserManager<ApplicationUser> userManager,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+    {
+        var admins = await userManager.GetUsersInRoleAsync(FarmRoles.Admin);
+        var owner = admins.FirstOrDefault(a =>
+            !string.Equals(a.Email, DevAdminEmail, StringComparison.OrdinalIgnoreCase));
+        if (owner is null) return;
+        await LockPlaceholderAdminAsync(userManager, owner.Email!, logger);
     }
 
     private static async Task EnsureAdminAsync(

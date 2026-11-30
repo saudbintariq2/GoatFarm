@@ -53,6 +53,16 @@ internal static class HerdFixture
             new Goat { Tag = "CHILD", Breed = "Beetal", EventDate = Today.AddDays(-400), Status = GoatStatus.Dry, SireId = buck.Id, DamTagText = "OUT-DAM" },
             new Goat { Tag = "GONE", Breed = "Beetal", EventDate = Today.AddDays(-300), Status = GoatStatus.Dry, IsArchived = true, Owner = "Partner Ali" });
         await db.SaveChangesAsync();
+
+        var dWait = await db.Goats.SingleAsync(g => g.Tag == "D-WAIT");
+        db.BreedingEvents.Add(new BreedingEvent
+        {
+            DoeId = dWait.Id,
+            BuckId = buck.Id,
+            MatedDate = Today.AddDays(-20),
+            Outcome = BreedingOutcome.Open
+        });
+        await db.SaveChangesAsync();
     }
 
     public static readonly (string Filter, string? Search, string[] Tags)[] Cases =
@@ -70,7 +80,7 @@ internal static class HerdFixture
         ("health:sick", null, ["SICK"]),
         ("owner:partner ali", null, ["SICK"]),
         ("grp:Pen A", null, ["SICK"]),
-        ("sire:buck", null, ["CHILD"]),
+        ("sire:BUCK", null, ["D-WAIT"]),
         ("dam:out-dam", null, ["CHILD"]),
         ("all", "rani", ["SICK"]),
         ("all", "ALI", ["SICK"]),

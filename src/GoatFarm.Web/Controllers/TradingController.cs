@@ -1,3 +1,4 @@
+using GoatFarm.Application.Common;
 using GoatFarm.Application.Interfaces;
 using GoatFarm.Application.ViewModels.Trading;
 using GoatFarm.Domain.Constants;
@@ -55,6 +56,10 @@ public class TradingController : Controller
             var result = await _trading.SaveEntryAsync(model, cancellationToken);
             await _audit.LogAsync(FarmTabs.Trading, AuditAction.Create, $"Trading {model.Type} entry", UserId, UserDisplay, cancellationToken: cancellationToken);
             return Json(result);
+        }
+        catch (TradeAccountOverdraftException ex)
+        {
+            return Conflict(new { error = ex.Message, requiresConfirmation = true, projectedBalance = ex.ProjectedBalance });
         }
         catch (InvalidOperationException ex)
         {

@@ -14,17 +14,20 @@ public partial class FinanceService : IFinanceService
     private readonly IFeedService _feedService;
     private readonly IMilkService _milkService;
     private readonly IVaccineService _vaccineService;
+    private readonly ICashMovementService _cashMovement;
 
     public FinanceService(
         GoatFarmDbContext context,
         IFeedService feedService,
         IMilkService milkService,
-        IVaccineService vaccineService)
+        IVaccineService vaccineService,
+        ICashMovementService? cashMovement = null)
     {
         _context = context;
         _feedService = feedService;
         _milkService = milkService;
         _vaccineService = vaccineService;
+        _cashMovement = cashMovement ?? new CashMovementService(context);
     }
 
     public Task<FinancePageViewModel> GetFinancePageAsync(string? month, CancellationToken cancellationToken = default) =>
@@ -553,72 +556,12 @@ public partial class FinanceService : IFinanceService
         return $"{model.Shareholder.Trim()} · {kind} · {purpose}";
     }
 
-    private async Task RemoveLinkedCashAsync(string reference, CancellationToken cancellationToken)
-    {
-        var existing = await _context.LedgerTransactions.FirstOrDefaultAsync(t => t.Reference == reference, cancellationToken);
-        if (existing is not null) _context.LedgerTransactions.Remove(existing);
-    }
+    private Task RemoveLinkedCashAsync(string reference, CancellationToken cancellationToken) =>
+        _cashMovement.RemoveAsync(reference, cancellationToken);
 
-    private async Task SyncCashMovementAsync(string reference, DateOnly date, decimal amount, int? accountId, LedgerTransactionKind kind, string category, string? notes, CancellationToken cancellationToken)
-    {
-        var existing = await _context.LedgerTransactions.FirstOrDefaultAsync(t => t.Reference == reference, cancellationToken);
-        if (accountId is null or <= 0 || amount <= 0)
-        {
-            if (existing is not null) _context.LedgerTransactions.Remove(existing);
-            return;
-        }
-
-        var account = await _context.MoneyAccounts.FirstOrDefaultAsync(a => a.Id == accountId && a.IsActive, cancellationToken)
-            ?? throw new InvalidOperationException("Selected Cash/Bank account was not found. Add it under Bank & Cash.");
-
-        if (kind is LedgerTransactionKind.Expense or LedgerTransactionKind.PayablePayment)
-        {
-            var balance = await AccountBalanceAsync(account.Id, cancellationToken);
-            var already = existing is not null && existing.AccountId == account.Id && existing.Kind == kind ? existing.Amount : 0;
-            if (amount > balance + already)
-                throw new InvalidOperationException($"Insufficient balance in {account.Name}. Available: {balance + already:N0}.");
-        }
-
-        if (existing is null)
-        {
-            existing = new LedgerTransaction { Reference = reference, CreatedDate = DateTime.UtcNow };
-            _context.LedgerTransactions.Add(existing);
-        }
-        existing.Date = date;
-        existing.Kind = kind;
-        existing.AccountId = account.Id;
-        existing.Amount = amount;
-        existing.Category = category;
-        existing.Notes = string.IsNullOrWhiteSpace(notes) ? category : notes;
-        existing.UpdatedDate = DateTime.UtcNow;
-        if (!account.OpeningBalanceLocked)
-        {
-            account.OpeningBalanceLocked = true;
-            account.UpdatedDate = DateTime.UtcNow;
-        }
-    }
-
-    private async Task<decimal> AccountBalanceAsync(int accountId, CancellationToken cancellationToken)
-    {
-        var opening = await _context.MoneyAccounts.AsNoTracking().Where(a => a.Id == accountId).Select(a => a.OpeningBalance).FirstAsync(cancellationToken);
-        var tx = await _context.LedgerTransactions.AsNoTracking()
-            .Where(t => t.AccountId == accountId || t.CounterAccountId == accountId)
-            .ToListAsync(cancellationToken);
-        var balance = opening;
-        foreach (var t in tx)
-        {
-            if (t.Kind == LedgerTransactionKind.Transfer)
-            {
-                if (t.AccountId == accountId) balance -= t.Amount;
-                if (t.CounterAccountId == accountId) balance += t.Amount;
-            }
-            else if (t.AccountId == accountId)
-            {
-                balance += t.Kind is LedgerTransactionKind.Income or LedgerTransactionKind.InvoicePayment ? t.Amount : -t.Amount;
-            }
-        }
-        return balance;
-    }
+    private Task SyncCashMovementAsync(string reference, DateOnly date, decimal amount, int? accountId,
+        LedgerTransactionKind kind, string category, string? notes, CancellationToken cancellationToken) =>
+        _cashMovement.SyncAsync(reference, date, amount, accountId, kind, category, notes, cancellationToken);
 
     private async Task EnrichAccountingAsync(FinancePageViewModel page, DateOnly monthStart, DateOnly monthEnd, bool includeTabRegisters, CancellationToken cancellationToken)
     {

@@ -32,10 +32,16 @@ async function reloadTradeRecs(){
   tradeRecs=data.tradeRecs||[];
 }
 function parseId(v){const n=parseInt(v,10);return Number.isFinite(n)?n:null;}
-async function persistEntry(o){
-  const body={type:o.type,date:o.date,itemId:parseId(o.itemId),storeId:parseId(o.storeId),toAccountId:parseId(o.toAccountId),partyId:parseId(o.partyId),accountId:parseId(o.accountId),categoryId:parseId(o.catId),qty:N(o.qty),rate:N(o.rate),amount:N(o.amount),freight:N(o.freight),labour:N(o.labour),paid:N(o.paid),received:N(o.received),payment:o.payment,billNo:o.billNo,reason:o.reason,dueDate:o.dueDate||null,notes:o.note||o.notes||""};
-  const r=await postJson("/Trading/SaveEntry",body);
-  return r;
+async function persistEntry(o, confirmOverdraft){
+  const body={type:o.type,date:o.date,itemId:parseId(o.itemId),storeId:parseId(o.storeId),toAccountId:parseId(o.toAccountId),partyId:parseId(o.partyId),accountId:parseId(o.accountId),categoryId:parseId(o.catId),qty:N(o.qty),rate:N(o.rate),amount:N(o.amount),freight:N(o.freight),labour:N(o.labour),paid:N(o.paid),received:N(o.received),payment:o.payment,billNo:o.billNo,reason:o.reason,dueDate:o.dueDate||null,notes:o.note||o.notes||"",confirmOverdraft:!!confirmOverdraft};
+  const res=await fetch("/Trading/SaveEntry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await res.json().catch(()=>({}));
+  if(res.status===409&&data.requiresConfirmation&&!confirmOverdraft){
+    if(window.confirm(data.error||"Save this payment anyway?"))return persistEntry(o,true);
+    throw new Error("Save cancelled");
+  }
+  if(!res.ok)throw new Error(data.error||data.title||"Save failed");
+  return data;
 }
 async function persistMaster(kind,rec,isNew){
   const body={kind,id:isNew?null:parseId(rec.id),name:rec.name,isActive:rec.active!==false};

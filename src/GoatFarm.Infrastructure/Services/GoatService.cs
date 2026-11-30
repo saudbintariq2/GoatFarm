@@ -17,6 +17,7 @@ public class GoatService : IGoatService
     private const int DefaultPageSize = 10;
     private readonly GoatFarmDbContext _context;
     private readonly Lazy<IFarmMetricsService> _farmMetrics;
+    private readonly Lazy<ICashMovementService> _cashMovement;
     private IReadOnlyDictionary<int, DoeStageResult>? _herdStageCache;
     private Dictionary<GoatStatus, int>? _liveStatusCounts;
     private HerdBreedingContext? _herdBreedingCtx;
@@ -25,6 +26,7 @@ public class GoatService : IGoatService
     {
         _context = context;
         _farmMetrics = new Lazy<IFarmMetricsService>(services.GetRequiredService<IFarmMetricsService>);
+        _cashMovement = new Lazy<ICashMovementService>(services.GetRequiredService<ICashMovementService>);
         // Any save in this request may change a status or archive a goat.
         _context.SavedChanges += (_, _) =>
         {
@@ -891,18 +893,15 @@ public class GoatService : IGoatService
         else
         {
             ledgerAccountId = model.AccountId;
-            _context.LedgerTransactions.Add(new LedgerTransaction
-            {
-                Date = model.Date,
-                Kind = LedgerTransactionKind.Income,
-                AccountId = ledgerAccountId,
-                Amount = model.Price,
-                Category = income.Type,
-                Reference = $"fin-income:{income.Id}",
-                Notes = "Live goat sale · " + goat.Tag + (buyer is not null ? " · " + buyer : ""),
-                CreatedDate = DateTime.UtcNow,
-                UpdatedDate = DateTime.UtcNow
-            });
+            await _cashMovement.Value.SyncAsync(
+                $"fin-income:{income.Id}",
+                model.Date,
+                model.Price,
+                ledgerAccountId,
+                LedgerTransactionKind.Income,
+                income.Type,
+                "Live goat sale · " + goat.Tag + (buyer is not null ? " · " + buyer : ""),
+                cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
         }
 
@@ -1180,13 +1179,15 @@ public class GoatService : IGoatService
                  (g.Source != GoatSource.Born && g.DateOfBirth != null && g.DateOfBirth <= cutoff)));
         }
 
-        if (filter is "br:prep" or "br:waiting" or "br:scan" or "br:expecting" or "br:due30")
+        if (filter is "br:prep" or "br:withbuck" or "br:waiting" or "br:scan" or "br:expecting" or "br:due30")
         {
             _herdStageCache ??= await _farmMetrics.Value.DoeStagesAsync(now, cancellationToken: cancellationToken);
             Func<DoeStageResult, bool> match = filter switch
             {
                 "br:prep" => s => s.CanBePicked,
-                "br:waiting" => s => s.Stage is FarmDoeStage.Crossed or FarmDoeStage.WaitingScan or FarmDoeStage.RescanDue,
+                "br:withbuck" => s => s.Stage == FarmDoeStage.Crossed
+                    && s.Label.Contains("With buck", StringComparison.OrdinalIgnoreCase),
+                "br:waiting" => s => s.Stage is FarmDoeStage.WaitingScan or FarmDoeStage.RescanDue,
                 "br:scan" => s => s.Stage is FarmDoeStage.WaitingScan or FarmDoeStage.RescanDue && s.NextJobDate <= now,
                 "br:expecting" => s => s.Stage is FarmDoeStage.Pregnant or FarmDoeStage.Dry,
                 _ => s => s.Stage is FarmDoeStage.Pregnant or FarmDoeStage.Dry && s.DueDate <= now.AddDays(30)
@@ -1276,8 +1277,33 @@ public class GoatService : IGoatService
             if (sireKey is not null)
             {
                 var s = sireKey.ToLower();
-                return goats.Where(g => (g.Sire != null && g.Sire.Tag.ToLower() == s) ||
-                                        (g.SireTagText != null && g.SireTagText.ToLower() == s));
+                var doeIds = await goats.Where(g => g.Gender == GoatGender.Female && g.Status != GoatStatus.Kid)
+                    .Select(g => g.Id).ToListAsync(cancellationToken);
+                if (doeIds.Count == 0)
+                    return goats.Where(_ => false);
+
+                var stages = await _farmMetrics.Value.DoeStagesAsync(now, doeIds, cancellationToken);
+                var active = doeIds.Where(id => stages.TryGetValue(id, out var st) && st.Stage != FarmDoeStage.KiddedNursing).ToList();
+
+                var crosses = await _context.BreedingEvents.AsNoTracking()
+                    .Where(b => active.Contains(b.DoeId) && b.Outcome != BreedingOutcome.Cancelled)
+                    .Select(b => new { b.DoeId, b.BuckId, b.MatedDate, b.Id })
+                    .ToListAsync(cancellationToken);
+                var buckIds = crosses.Select(c => c.BuckId).Where(id => id is > 0).Select(id => id!.Value).Distinct().ToList();
+                var buckTags = buckIds.Count == 0
+                    ? new Dictionary<int, string>()
+                    : await _context.Goats.AsNoTracking()
+                        .Where(g => buckIds.Contains(g.Id))
+                        .ToDictionaryAsync(g => g.Id, g => g.Tag, cancellationToken);
+
+                var latestByDoe = crosses
+                    .GroupBy(c => c.DoeId)
+                    .Select(g => g.OrderByDescending(x => x.MatedDate).ThenByDescending(x => x.Id).First())
+                    .Where(c => c.BuckId is > 0 && buckTags.TryGetValue(c.BuckId.Value, out var tag) && tag.ToLower() == s)
+                    .Select(c => c.DoeId)
+                    .ToHashSet();
+
+                return goats.Where(g => latestByDoe.Contains(g.Id));
             }
             if (damKey is not null)
             {
@@ -1533,7 +1559,8 @@ public class GoatService : IGoatService
             Chips =
             [
                 await Chip("br:prep", "Ready for cross", "var(--amber)"),
-                await Chip("br:waiting", "Crossed - awaiting scan", "var(--blue)"),
+                await Chip("br:withbuck", "With buck", "var(--blue)"),
+                await Chip("br:waiting", "Waiting scan", "var(--blue)"),
                 await Chip("br:scan", "Scan due now", "var(--amber)"),
                 await Chip("br:expecting", "Confirmed pregnant", "var(--pink)"),
                 await Chip("br:due30", "Due in 30 days", "var(--red)"),

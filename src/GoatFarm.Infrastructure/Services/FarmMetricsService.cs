@@ -201,15 +201,19 @@ public class FarmMetricsService : IFarmMetricsService
         return byDay;
     }
 
-    public Task<decimal> IncomeAsync(DateOnly from, DateOnly toInclusive, CancellationToken cancellationToken = default)
-        => _db.Incomes.AsNoTracking()
-            .Where(e => e.Date >= from && e.Date <= toInclusive)
-            .SumAsync(e => e.Amount, cancellationToken);
+    public async Task<decimal> IncomeAsync(DateOnly from, DateOnly toInclusive, CancellationToken cancellationToken = default)
+    {
+        var finance = _services.GetRequiredService<IFinanceService>();
+        var stmt = await finance.GetStatementAsync(from, toInclusive, cancellationToken);
+        return stmt.Income;
+    }
 
-    public Task<decimal> ExpenseAsync(DateOnly from, DateOnly toInclusive, CancellationToken cancellationToken = default)
-        => _db.Expenses.AsNoTracking()
-            .Where(e => e.Date >= from && e.Date <= toInclusive)
-            .SumAsync(e => e.Amount, cancellationToken);
+    public async Task<decimal> ExpenseAsync(DateOnly from, DateOnly toInclusive, CancellationToken cancellationToken = default)
+    {
+        var finance = _services.GetRequiredService<IFinanceService>();
+        var stmt = await finance.GetStatementAsync(from, toInclusive, cancellationToken);
+        return stmt.Expense;
+    }
 
     public Task<(decimal PerDay, int GoatCount)> FeedCostPerDayAsync(CancellationToken cancellationToken = default)
     {
@@ -296,6 +300,63 @@ public class FarmMetricsService : IFarmMetricsService
 
         var r = PregnancyRateCalculator.Compute(await q.ToListAsync(cancellationToken));
         return (r.Scanned, r.Pregnant, r.Waiting, r.Rate);
+    }
+
+    public async Task<IReadOnlyDictionary<string, BuckSireDoeCounts>> BuckSireCountsByTagAsync(
+        DateOnly? today = null,
+        CancellationToken cancellationToken = default)
+    {
+        var day = today ?? DateOnly.FromDateTime(DateTime.Today);
+        var does = await _db.Goats.AsNoTracking()
+            .Where(g => !g.IsArchived && g.Gender == GoatGender.Female && g.Status != GoatStatus.Kid)
+            .ToListAsync(cancellationToken);
+        if (does.Count == 0)
+            return new Dictionary<string, BuckSireDoeCounts>(StringComparer.OrdinalIgnoreCase);
+
+        var stages = await DoeStagesForGoatsAsync(does, day, cancellationToken);
+        var ids = does.Select(d => d.Id).ToList();
+        var crosses = await _db.BreedingEvents.AsNoTracking()
+            .Where(b => ids.Contains(b.DoeId) && b.Outcome != BreedingOutcome.Cancelled)
+            .Select(b => new { b.DoeId, b.BuckId, b.MatedDate, b.Id })
+            .ToListAsync(cancellationToken);
+        var latestByDoe = crosses
+            .GroupBy(c => c.DoeId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.MatedDate).ThenByDescending(x => x.Id).First());
+        var buckIds = latestByDoe.Values.Select(c => c.BuckId).Where(id => id is > 0).Select(id => id!.Value).Distinct().ToList();
+        var buckTags = buckIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.Goats.AsNoTracking()
+                .Where(g => buckIds.Contains(g.Id))
+                .ToDictionaryAsync(g => g.Id, g => g.Tag, cancellationToken);
+
+        var groups = await LoadBreedingGroupsAsync(cancellationToken);
+        var doesWithBuck = BreedingGroupHelper.DoesWithBuckIn(groups, does.ToDictionary(d => d.Id), day);
+
+        var result = new Dictionary<string, BuckSireDoeCounts>(StringComparer.OrdinalIgnoreCase);
+        foreach (var doe in does)
+        {
+            if (!stages.TryGetValue(doe.Id, out var st) || st.Stage == FarmDoeStage.KiddedNursing)
+                continue;
+            if (!latestByDoe.TryGetValue(doe.Id, out var cross) || cross.BuckId is not > 0)
+                continue;
+            if (!buckTags.TryGetValue(cross.BuckId.Value, out var tag))
+                continue;
+
+            if (!result.TryGetValue(tag, out var prev))
+                prev = new BuckSireDoeCounts(0, 0, 0);
+            var withBuck = prev.WithBuckInPen;
+            var waiting = prev.WaitingScan;
+            if (st.Stage == FarmDoeStage.Crossed
+                && st.Label.Contains("With buck", StringComparison.OrdinalIgnoreCase)
+                && doesWithBuck.Contains(doe.Id))
+                withBuck++;
+            if (st.Stage is FarmDoeStage.WaitingScan or FarmDoeStage.RescanDue)
+                waiting++;
+
+            result[tag] = new BuckSireDoeCounts(withBuck, waiting, prev.ActiveCrossTotal + 1);
+        }
+
+        return result;
     }
 
     private async Task<List<BreedingGroupDto>> LoadBreedingGroupsAsync(CancellationToken cancellationToken)

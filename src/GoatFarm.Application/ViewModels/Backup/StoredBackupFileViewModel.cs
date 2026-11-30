@@ -26,6 +26,7 @@ public class BackupStatusViewModel
 {
     public bool AutomaticEnabled { get; set; }
     public bool OffsiteConfigured { get; set; }
+    public bool LastBackupUploadedOffsite { get; set; }
     public string ScheduleDisplay { get; set; } = string.Empty;
     public DateTime? LastSuccessUtc { get; set; }
     public string LastSuccessDisplay { get; set; } = "never";

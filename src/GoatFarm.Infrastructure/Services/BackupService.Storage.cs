@@ -216,6 +216,7 @@ public partial class BackupService
         {
             AutomaticEnabled = _backupOptions.AutomaticEnabled,
             OffsiteConfigured = _offsite.IsConfigured,
+            LastBackupUploadedOffsite = s.LastUploadedOffsite,
             ScheduleDisplay = $"daily at {_backupOptions.DailyAt} ({_backupOptions.TimeZone}), kept {RetentionDays} days",
             LastSuccessUtc = s.LastSuccessUtc,
             LastSuccessDisplay = s.LastSuccessUtc is { } ok ? FormatLocal(ok) : "never",

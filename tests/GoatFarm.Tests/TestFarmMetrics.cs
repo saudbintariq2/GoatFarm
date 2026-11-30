@@ -19,6 +19,7 @@ internal static class TestFarmMetrics
         services.AddSingleton(db);
         services.AddSingleton<IGoatService>(_ => holder.Instance);
         services.AddSingleton<IMilkService>(new MilkService(db));
+        services.AddSingleton<ICashMovementService>(new CashMovementService(db));
         services.AddSingleton<IFarmMetricsService, FarmMetricsService>();
         services.AddSingleton<IFeedService>(sp =>
             new FeedService(

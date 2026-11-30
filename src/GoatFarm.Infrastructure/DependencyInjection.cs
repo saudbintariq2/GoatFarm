@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IFeedService, FeedService>();
         services.AddScoped<IMilkService, MilkService>();
+        services.AddScoped<ICashMovementService, CashMovementService>();
         services.AddScoped<IFinanceService, FinanceService>();
         services.AddScoped<IFarmCsvExportService, FarmCsvExportService>();
         services.AddScoped<IVaccineService, VaccineService>();

@@ -76,7 +76,7 @@
         {
             <p class="sub" style="margin:0 0 8px">
                 Last good backup: <b>@status.LastSuccessDisplay</b>@(status.LastGoats > 0 ? $" · {status.LastGoats} goats" : "")
-                · Off-site copy: <b>@(status.OffsiteConfigured ? "on" : "not set up")</b>
+                · Off-site copy: <b>@(status.OffsiteConfigured && status.LastBackupUploadedOffsite ? "OK" : status.OffsiteConfigured ? "configured — awaiting upload" : "not set up")</b>
             </p>
             @if (status.LastFailureUtc is { } failed && (status.LastSuccessUtc is null || failed > status.LastSuccessUtc))
             {

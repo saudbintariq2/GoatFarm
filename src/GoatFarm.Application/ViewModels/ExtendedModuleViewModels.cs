@@ -155,6 +155,8 @@ public class SaveTradeEntryViewModel
     public DateOnly? DueDate { get; set; }
     public string? Notes { get; set; }
     public string? CancelReason { get; set; }
+    /// <summary>When true, allows saving a payment that would take a trading account below zero (S4).</summary>
+    public bool ConfirmOverdraft { get; set; }
 }
 
 public class CancelTradeEntryViewModel

@@ -33,6 +33,8 @@ public class Phase9FinanceHealthTradingReportsAdminTests
         var item = await db.TradeItems.FirstAsync();
         var store = await db.TradeStores.FirstAsync();
         var acct = await db.TradeAccounts.FirstAsync();
+        acct.OpeningBalance = 50_000;
+        await db.SaveChangesAsync();
         var svc = new TradingService(db, DeviceConfig());
         await svc.SaveEntryAsync(new Application.ViewModels.Trading.SaveTradeEntryViewModel
         {
@@ -71,6 +73,8 @@ public class Phase9FinanceHealthTradingReportsAdminTests
         var item = await db.TradeItems.FirstAsync();
         var store = await db.TradeStores.FirstAsync();
         var acct = await db.TradeAccounts.FirstAsync();
+        acct.OpeningBalance = 50_000;
+        await db.SaveChangesAsync();
         var svc = new TradingService(db, DeviceConfig());
         await svc.SaveEntryAsync(new Application.ViewModels.Trading.SaveTradeEntryViewModel
         {

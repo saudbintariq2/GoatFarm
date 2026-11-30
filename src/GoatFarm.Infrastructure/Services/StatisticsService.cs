@@ -545,24 +545,6 @@ public class StatisticsService : IStatisticsService
                 .ToListAsync(cancellationToken))
             .ToDictionary(x => (x.Year, x.Month), x => x.Births);
 
-        var incomeDates = await _context.Incomes.AsNoTracking()
-            .Where(i => i.Date >= rangeStart && i.Date < rangeEnd)
-            .Select(i => new { i.Date, i.Amount })
-            .ToListAsync(cancellationToken);
-        var milkSaleDates = await _context.MilkSales.AsNoTracking()
-            .Where(s => s.Date >= rangeStart && s.Date < rangeEnd)
-            .Select(s => new { s.Date, s.Amount })
-            .ToListAsync(cancellationToken);
-        var productSaleDates = await _context.ProductSales.AsNoTracking()
-            .Where(s => s.Date >= rangeStart && s.Date < rangeEnd)
-            .Select(s => new { s.Date, s.Amount })
-            .ToListAsync(cancellationToken);
-        var invoiceDates = await _context.CustomerInvoices.AsNoTracking()
-            .Where(i => i.Date >= rangeStart && i.Date < rangeEnd && i.Status != InvoiceStatus.Void)
-            .Where(i => !i.Description.StartsWith("Product sale:") && !i.Description.StartsWith("Live goat sale"))
-            .Select(i => new { i.Date, i.Amount })
-            .ToListAsync(cancellationToken);
-
         var points = new List<DashboardTrendPointViewModel>();
         foreach (var start in monthStarts)
         {
@@ -572,11 +554,8 @@ public class StatisticsService : IStatisticsService
             milkByMonth.TryGetValue((start.Year, start.Month), out var milk);
             birthsByMonth.TryGetValue((start.Year, start.Month), out var births);
 
-            decimal moneyIn = 0;
-            moneyIn += incomeDates.Where(i => i.Date >= start && i.Date < endEx).Sum(i => i.Amount);
-            moneyIn += milkSaleDates.Where(s => s.Date >= start && s.Date < endEx).Sum(s => s.Amount);
-            moneyIn += productSaleDates.Where(s => s.Date >= start && s.Date < endEx).Sum(s => s.Amount);
-            moneyIn += invoiceDates.Where(i => i.Date >= start && i.Date < endEx).Sum(i => i.Amount);
+            var stmt = await _financeService.GetStatementAsync(start, endEx.AddDays(-1), cancellationToken);
+            var moneyIn = stmt.Income;
 
             points.Add(new DashboardTrendPointViewModel
             {

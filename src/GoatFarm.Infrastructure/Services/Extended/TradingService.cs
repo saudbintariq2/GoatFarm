@@ -428,7 +428,7 @@ public class TradingService : ITradingService
 
         }
 
-
+        await EnsureTradeAccountSolvencyAsync(model, type, amount, cancellationToken);
 
         TradeEntry row;
 
@@ -580,6 +580,42 @@ public class TradingService : ITradingService
     };
 
 
+
+    private async Task EnsureTradeAccountSolvencyAsync(
+        SaveTradeEntryViewModel model,
+        TradeEntryType type,
+        decimal amount,
+        CancellationToken cancellationToken)
+    {
+        if (model.ConfirmOverdraft) return;
+        int? accountId = null;
+        decimal outflow = 0;
+        switch (type)
+        {
+            case TradeEntryType.Buy when model.Paid > 0:
+                accountId = model.AccountId;
+                outflow = model.Paid + model.Freight + model.Labour;
+                break;
+            case TradeEntryType.PaymentOut:
+            case TradeEntryType.Drawing:
+            case TradeEntryType.Expense:
+                accountId = model.AccountId;
+                outflow = amount > 0 ? amount : model.Paid;
+                break;
+        }
+
+        if (accountId is not > 0 || outflow <= 0) return;
+        var accounts = await _context.TradeAccounts.AsNoTracking().Where(a => a.IsActive).ToListAsync(cancellationToken);
+        var entries = await _context.TradeEntries.AsNoTracking()
+            .Where(e => !e.IsCancelled && (model.Id == null || model.Id <= 0 || e.Id != model.Id))
+            .ToListAsync(cancellationToken);
+        var balances = ComputeAccountBalances(accounts, entries);
+        var balance = balances.GetValueOrDefault(accountId.Value);
+        var projected = balance - outflow;
+        if (projected >= -0.01m) return;
+        var name = accounts.FirstOrDefault(a => a.Id == accountId)?.Name ?? "Account";
+        throw new TradeAccountOverdraftException(name, projected);
+    }
 
     private static Dictionary<int, decimal> ComputeAccountBalances(IReadOnlyList<TradeAccount> accounts, IReadOnlyList<TradeEntry> entries)
 
