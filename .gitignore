@@ -26,6 +26,8 @@ artifacts/
 # ASP.NET
 appsettings.Development.json
 appsettings.Local.json
+appsettings.Production.Secrets.json
+**/appsettings.Production.Secrets.json
 *.db
 *.db-shm
 *.db-wal

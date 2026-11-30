@@ -22,6 +22,16 @@ public static class IdentitySeedHelper
     public const string Admin2PasswordKey = "ADMIN2_PASSWORD";
     public const string Admin2NameKey = "ADMIN2_NAME";
 
+    /// <summary>Railway empty env vars override appsettings — prefer the first non-empty source.</summary>
+    private static string? ReadSetting(IConfiguration configuration, string key)
+    {
+        var env = Environment.GetEnvironmentVariable(key);
+        if (!string.IsNullOrWhiteSpace(env))
+            return env.Trim();
+        var file = configuration[key];
+        return string.IsNullOrWhiteSpace(file) ? null : file.Trim();
+    }
+
     /// <summary>
     /// Live servers: admins come from ADMIN_EMAIL / ADMIN_PASSWORD and optional ADMIN2_*.
     /// With no users at all and no variables set, startup stops instead of creating a guessable account.
@@ -35,14 +45,21 @@ public static class IdentitySeedHelper
         ILogger? logger = null,
         CancellationToken cancellationToken = default)
     {
-        var email = configuration[AdminEmailKey]?.Trim();
-        var password = configuration[AdminPasswordKey];
+        var email = ReadSetting(configuration, AdminEmailKey);
+        var password = ReadSetting(configuration, AdminPasswordKey);
         var configured = !string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(password);
 
-        var email2 = configuration[Admin2EmailKey]?.Trim();
-        var password2 = configuration[Admin2PasswordKey];
+        var email2 = ReadSetting(configuration, Admin2EmailKey);
+        var password2 = ReadSetting(configuration, Admin2PasswordKey);
+        logger?.LogInformation(
+            "Admin seed config: primary email={HasEmail}, password length={PwdLen}; secondary email={HasEmail2}, password length={PwdLen2}; reset={Reset}.",
+            !string.IsNullOrWhiteSpace(email),
+            password?.Length ?? 0,
+            !string.IsNullOrWhiteSpace(email2),
+            password2?.Length ?? 0,
+            resetAdminPassword);
         var configured2 = !string.IsNullOrWhiteSpace(email2) && !string.IsNullOrWhiteSpace(password2);
-        var name2 = configuration[Admin2NameKey]?.Trim();
+        var name2 = ReadSetting(configuration, Admin2NameKey);
 
         if (configured)
         {

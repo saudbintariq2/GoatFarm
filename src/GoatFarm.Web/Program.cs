@@ -13,6 +13,11 @@ using GoatFarm.Infrastructure.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (builder.Environment.IsProduction())
+{
+    builder.Configuration.AddJsonFile("appsettings.Production.Secrets.json", optional: true, reloadOnChange: false);
+}
+
 var home = Environment.GetEnvironmentVariable("HOME");
 var keysPath = !string.IsNullOrEmpty(home)
     ? Path.Combine(home, "ASP.NET", "DataProtection-Keys")
