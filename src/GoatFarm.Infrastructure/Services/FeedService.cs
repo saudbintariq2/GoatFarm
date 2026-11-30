@@ -1031,14 +1031,13 @@ public class FeedService : IFeedService
         var alerts = await FarmAlertStore.LoadAsync(_context, cancellationToken);
         var shortKeys = alerts.Where(a => a.Key.StartsWith("feed-short:", StringComparison.Ordinal)).Select(a => a.Key).ToList();
         if (shortKeys.Count == 0) return;
-        var stocked = await _context.FeedPrices.AsNoTracking()
-            .Where(p => p.StockKg > 0)
-            .Select(p => p.FeedType)
-            .ToListAsync(cancellationToken);
-        foreach (var feedType in stocked)
+        var stockByType = await _context.FeedPrices.AsNoTracking()
+            .Where(p => FeedTypes.IsPurchasable(p.FeedType))
+            .ToDictionaryAsync(p => p.FeedType, p => p.StockKg, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        foreach (var key in shortKeys)
         {
-            var key = ShortageAlertKey(feedType);
-            if (shortKeys.Contains(key))
+            var feedType = key["feed-short:".Length..];
+            if (stockByType.TryGetValue(feedType, out var kg) && kg > 0.05m)
                 await FarmAlertStore.ClearAsync(_context, key, cancellationToken);
         }
     }

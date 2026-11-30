@@ -114,9 +114,11 @@ public static class IdentitySeedHelper
         }
     }
 
-    private static async Task LockPlaceholderAdminAsync(UserManager<ApplicationUser> userManager, string ownerEmail, ILogger? logger)
+    /// <summary>G6 — on live servers with default security, lock the development placeholder so only ADMIN_EMAIL can sign in.</summary>
+    public static async Task LockPlaceholderInProductionAsync(
+        UserManager<ApplicationUser> userManager,
+        ILogger? logger = null)
     {
-        if (string.Equals(ownerEmail, DevAdminEmail, StringComparison.OrdinalIgnoreCase)) return;
         var placeholder = await userManager.FindByEmailAsync(DevAdminEmail);
         if (placeholder is null) return;
 
@@ -124,7 +126,15 @@ public static class IdentitySeedHelper
         await userManager.SetLockoutEnabledAsync(placeholder, true);
         await userManager.SetLockoutEndDateAsync(placeholder, DateTimeOffset.MaxValue);
         await userManager.UpdateSecurityStampAsync(placeholder);
-        logger?.LogWarning("Locked the placeholder admin {Email}; sign in with the {EmailKey} account.", DevAdminEmail, AdminEmailKey);
+        logger?.LogWarning(
+            "Locked the placeholder admin {Email}. Set {EmailKey} and {PasswordKey} on the server for the farm owner account.",
+            DevAdminEmail, AdminEmailKey, AdminPasswordKey);
+    }
+
+    private static async Task LockPlaceholderAdminAsync(UserManager<ApplicationUser> userManager, string ownerEmail, ILogger? logger)
+    {
+        if (string.Equals(ownerEmail, DevAdminEmail, StringComparison.OrdinalIgnoreCase)) return;
+        await LockPlaceholderInProductionAsync(userManager, logger);
     }
 
     public static async Task SeedDevUserAsync(

@@ -3633,8 +3633,15 @@ const GoatRecords = (() => {
       } catch { /* api shows error */ }
     });
 
-    document.getElementById('fin-integrity-refresh')?.addEventListener('click', () => {
-      reloadFinanceWithToast('Integrity check refreshed');
+    document.getElementById('fin-integrity-refresh')?.addEventListener('click', async () => {
+      if (!FarmPerms.guardAddEdit('finance', true)) return;
+      try {
+        const data = await api('/Finance/RefreshBooks', { method: 'POST', body: '{}' });
+        const msg = data.criticalCount === 0
+          ? 'Books refreshed — feed stock rebuilt; no critical integrity issues.'
+          : `Books refreshed — ${data.criticalCount} critical issue(s) remain.`;
+        reloadFinanceWithToast(msg);
+      } catch { /* api shows error */ }
     });
 
     initEditableDropdowns();

@@ -183,4 +183,23 @@ public class FinancePhaseFnTests
         Assert.Contains(integ.Issues, i => i.Code == "BALANCE_SHEET_IMBALANCE");
         Assert.True(integ.CriticalCount > 0);
     }
+
+    [Fact]
+    public async Task BalanceSheet_BalancedWhenGoatPurchaseExpensedAndHerdNonCashFunded()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Bank", Kind = MoneyAccountKind.Bank, IsActive = true, OpeningBalance = 0 });
+        db.Goats.Add(new Goat { Tag = "S-1", Breed = "Tedda", Gender = GoatGender.Female, PurchasePrice = 800, Source = GoatSource.Bought });
+        db.Expenses.Add(new Expense { Type = "Goat purchase", Amount = 800, Date = TestDb.Today });
+        db.OwnerInvestments.Add(new OwnerInvestment
+        {
+            Amount = 800,
+            Date = TestDb.Today,
+            Note = "Opening herd · Livestock contribution (non-cash)",
+            IsNonCash = true
+        });
+        await db.SaveChangesAsync();
+        var page = await CreateFinance(db).GetFinancePageAsync(MonthHelper.CurrentMonthKey());
+        Assert.True(page.BalanceSheet.IsBalanced);
+    }
 }

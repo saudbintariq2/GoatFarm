@@ -104,6 +104,9 @@ public class AccountController : Controller
         if (!string.Equals(email, IdentitySeedHelper.DevAdminEmail, StringComparison.OrdinalIgnoreCase))
             return false;
 
+        if (!_configuration.GetValue("Security:AllowSeedAdminLogin", false))
+            return true;
+
         var configuredOwner = _configuration[IdentitySeedHelper.AdminEmailKey]?.Trim();
         if (!string.IsNullOrEmpty(configuredOwner)
             && !string.Equals(configuredOwner, IdentitySeedHelper.DevAdminEmail, StringComparison.OrdinalIgnoreCase))

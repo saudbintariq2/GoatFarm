@@ -330,6 +330,8 @@ public class AssistantServiceTests
             Task.FromResult(new Application.ViewModels.Finance.SalaryReconciliationViewModel());
         public Task<Application.ViewModels.Finance.FinanceIntegrityViewModel> GetIntegrityCheckAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new Application.ViewModels.Finance.FinanceIntegrityViewModel());
+        public Task<Application.ViewModels.Finance.FinanceIntegrityViewModel> RefreshBooksAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Application.ViewModels.Finance.FinanceIntegrityViewModel());
         public Task<Application.ViewModels.Finance.RelinkUnpostedMoneyResultViewModel> RelinkUnpostedMoneyAsync(Application.ViewModels.Finance.RelinkUnpostedMoneyViewModel model, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Application.ViewModels.Finance.RelinkUnpostedMoneyResultViewModel());
         public Task<Application.ViewModels.Finance.FundLivestockResultViewModel> FundLivestockAsOwnerContributionAsync(Application.ViewModels.Finance.FundLivestockAsOwnerViewModel model, CancellationToken cancellationToken = default) =>

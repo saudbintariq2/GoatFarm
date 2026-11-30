@@ -268,7 +268,7 @@ public partial class FinanceService
             {
                 Severity = "critical",
                 Code = "BALANCE_SHEET_IMBALANCE",
-                Message = $"Balance sheet off by Rs {imbalance:N0}. Run Re-link unposted money, post livestock funding, then refresh."
+                Message = $"Balance sheet off by Rs {imbalance:N0}. Run Re-link unposted money, post livestock funding, then Refresh books (rebuilds feed stock)."
             });
         }
 
@@ -300,6 +300,13 @@ public partial class FinanceService
             StatementProfitAllTime = stmtProfit,
             BalanceSheetCumulativeProfit = cumulative
         };
+    }
+
+    /// <summary>Rebuild feed store stock from purchases and usage, then recompute integrity (G5/S2).</summary>
+    public async Task<FinanceIntegrityViewModel> RefreshBooksAsync(CancellationToken cancellationToken = default)
+    {
+        await _feedService.RebuildFeedStockAsync(cancellationToken);
+        return await GetIntegrityCheckAsync(cancellationToken);
     }
 
     public async Task<FundLivestockResultViewModel> FundLivestockAsOwnerContributionAsync(
@@ -523,6 +530,7 @@ public partial class FinanceService
             }
 
             await _context.SaveChangesAsync(cancellationToken);
+            await _feedService.RebuildFeedStockAsync(cancellationToken);
         }
         else
         {
@@ -596,7 +604,10 @@ public partial class FinanceService
 
         var cumulativeProfit = await GetCumulativeProfitAsync(cancellationToken);
         var ownerFunding = page.OwnerInvestmentTotal;
-        var equity = ownerFunding + cumulativeProfit;
+        var goatPurchaseCapital = await _context.Expenses.AsNoTracking()
+            .Where(e => e.Type == "Goat purchase")
+            .SumAsync(e => (decimal?)e.Amount, cancellationToken) ?? 0;
+        var equity = ownerFunding + cumulativeProfit + goatPurchaseCapital;
         var netWorth = totalAssets - totalLiabilities;
         var imbalance = Math.Abs(netWorth - equity);
 

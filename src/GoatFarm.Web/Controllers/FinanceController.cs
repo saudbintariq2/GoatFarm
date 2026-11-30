@@ -217,6 +217,10 @@ public class FinanceController : Controller
         Json(await _financeService.GetIntegrityCheckAsync(cancellationToken));
 
     [HttpPost]
+    public async Task<IActionResult> RefreshBooks(CancellationToken cancellationToken) =>
+        Json(await _financeService.RefreshBooksAsync(cancellationToken));
+
+    [HttpPost]
     public async Task<IActionResult> RelinkUnpostedMoney([FromBody] RelinkUnpostedMoneyViewModel model, CancellationToken cancellationToken)
     {
         try

@@ -61,7 +61,11 @@ public static class DatabaseBootstrap
                 logger: logger,
                 cancellationToken: cancellationToken);
             if (!isDevelopment)
+            {
                 await IdentitySeedHelper.LockPlaceholderWhenSupersededAsync(userManager, logger, cancellationToken);
+                if (!configuration.GetValue("Security:AllowSeedAdminLogin", false))
+                    await IdentitySeedHelper.LockPlaceholderInProductionAsync(userManager, logger);
+            }
 
             if (isDevelopment &&
                 string.Equals(configuration["Seed:EnsureDevUser"], "true", StringComparison.OrdinalIgnoreCase))
