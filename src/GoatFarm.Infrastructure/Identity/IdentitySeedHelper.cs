@@ -45,7 +45,14 @@ public static class IdentitySeedHelper
         var name2 = configuration[Admin2NameKey]?.Trim();
 
         if (configured)
+        {
             await EnsureAdminAsync(userManager, email!, password!, "Administrator", resetAdminPassword, logger);
+            logger?.LogInformation("Owner admin ready: {Email}.", email);
+        }
+        else if (!isDevelopment && !string.IsNullOrWhiteSpace(email))
+            logger?.LogCritical(
+                "{EmailKey} is set but {PasswordKey} is missing — admin account will not be created or updated.",
+                AdminEmailKey, AdminPasswordKey);
         else if (isDevelopment)
             await EnsureAdminAsync(userManager, DevAdminEmail, DevAdminPassword, "Administrator", resetAdminPassword, logger);
         else if (!configured2 && !await userManager.Users.AnyAsync(cancellationToken))
@@ -117,15 +124,25 @@ public static class IdentitySeedHelper
             logger?.LogInformation("Assigned Admin role to {Email}.", email);
         }
 
-        if (resetPassword && !await userManager.CheckPasswordAsync(user, password))
+        if (resetPassword)
         {
+            if (await userManager.IsLockedOutAsync(user))
+            {
+                await userManager.SetLockoutEndDateAsync(user, null);
+                logger?.LogWarning("Cleared lockout for {Email} during admin password reset.", email);
+            }
+
             var token = await userManager.GeneratePasswordResetTokenAsync(user);
             var reset = await userManager.ResetPasswordAsync(user, token, password);
             if (reset.Succeeded)
-                logger?.LogInformation("Reset admin password for {Email}.", email);
+            {
+                await userManager.UpdateSecurityStampAsync(user);
+                logger?.LogInformation("Set admin password for {Email} (ResetAdminPassword=true).", email);
+            }
             else
                 logger?.LogError(
-                    "Failed to reset admin password: {Errors}",
+                    "Failed to set admin password for {Email}: {Errors}",
+                    email,
                     string.Join("; ", reset.Errors.Select(e => e.Description)));
         }
     }
