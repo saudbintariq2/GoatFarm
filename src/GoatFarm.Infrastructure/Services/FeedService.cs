@@ -1031,9 +1031,9 @@ public class FeedService : IFeedService
         var alerts = await FarmAlertStore.LoadAsync(_context, cancellationToken);
         var shortKeys = alerts.Where(a => a.Key.StartsWith("feed-short:", StringComparison.Ordinal)).Select(a => a.Key).ToList();
         if (shortKeys.Count == 0) return;
-        var stockByType = await _context.FeedPrices.AsNoTracking()
+        var stockByType = (await _context.FeedPrices.AsNoTracking().ToListAsync(cancellationToken))
             .Where(p => FeedTypes.IsPurchasable(p.FeedType))
-            .ToDictionaryAsync(p => p.FeedType, p => p.StockKg, StringComparer.OrdinalIgnoreCase, cancellationToken);
+            .ToDictionary(p => p.FeedType, p => p.StockKg, StringComparer.OrdinalIgnoreCase);
         foreach (var key in shortKeys)
         {
             var feedType = key["feed-short:".Length..];
@@ -1673,7 +1673,9 @@ public class FeedService : IFeedService
 
         var feedSettings = await LoadFeedSettingsDtoAsync(cancellationToken);
 
-        var catalog = await _context.FeedPrices.Where(p => FeedTypes.IsPurchasable(p.FeedType)).ToListAsync(cancellationToken);
+        var catalog = (await _context.FeedPrices.ToListAsync(cancellationToken))
+            .Where(p => FeedTypes.IsPurchasable(p.FeedType))
+            .ToList();
 
         var purchasesByFeed = (await _context.FeedPurchases.AsNoTracking()
                 .Select(p => new { p.FeedType, p.Date, p.Kg })

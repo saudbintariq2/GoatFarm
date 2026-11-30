@@ -79,13 +79,20 @@ public static class DatabaseBootstrap
             if (!isDevelopment &&
                 configuration.GetValue("Seed:RefreshBooksOnStartup", false))
             {
-                logger.LogInformation("Refreshing farm books after deploy (feed stock + finance integrity)...");
-                var finance = provider.GetRequiredService<IFinanceService>();
-                var after = await finance.RefreshBooksAsync(cancellationToken);
-                logger.LogInformation(
-                    "Books refresh finished: {Critical} critical, {Warnings} warnings.",
-                    after.CriticalCount,
-                    after.WarningCount);
+                try
+                {
+                    logger.LogInformation("Refreshing farm books after deploy (feed stock + finance integrity)...");
+                    var finance = provider.GetRequiredService<IFinanceService>();
+                    var after = await finance.RefreshBooksAsync(cancellationToken);
+                    logger.LogInformation(
+                        "Books refresh finished: {Critical} critical, {Warnings} warnings.",
+                        after.CriticalCount,
+                        after.WarningCount);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Startup books refresh failed; the app will still run. Use Finance → Refresh books after deploy.");
+                }
             }
 
             if (isDevelopment &&
