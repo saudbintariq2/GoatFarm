@@ -183,11 +183,11 @@ public class CashMovementService : ICashMovementService
 
         if (canonicalTransportRefs.Count > 0)
         {
-            var transportRows = await _context.LedgerTransactions
-                .Where(t => t.Kind == LedgerTransactionKind.Expense
-                            && t.Notes != null
-                            && t.Notes.Contains("Transport", StringComparison.OrdinalIgnoreCase))
-                .ToListAsync(cancellationToken);
+            var transportRows = (await _context.LedgerTransactions
+                .Where(t => t.Kind == LedgerTransactionKind.Expense && t.Notes != null)
+                .ToListAsync(cancellationToken))
+                .Where(t => t.Notes!.Contains("Transport", StringComparison.OrdinalIgnoreCase))
+                .ToList();
             foreach (var g in transportRows.GroupBy(t => (t.Date, t.Amount, t.AccountId)))
             {
                 var rows = g.ToList();

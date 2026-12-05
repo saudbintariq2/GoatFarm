@@ -446,7 +446,8 @@ public partial class FinanceService
         var canonicalExpenseIds = shipments.Select(s => s.ExpenseId!.Value).ToHashSet();
 
         var transportExpenses = await _context.Expenses
-            .Where(e => e.SourceType == FinanceSourceTypes.Transport || e.Type.Contains("Transport"))
+            .Where(e => e.SourceType == FinanceSourceTypes.Transport
+                        || e.Type.ToLower().Contains("transport"))
             .ToListAsync(cancellationToken);
 
         foreach (var dup in transportExpenses)
