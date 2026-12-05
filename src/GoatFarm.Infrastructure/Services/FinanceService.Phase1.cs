@@ -306,7 +306,9 @@ public partial class FinanceService
     public async Task<FinanceIntegrityViewModel> RefreshBooksAsync(CancellationToken cancellationToken = default)
     {
         await RemoveOrphanDuplicateGoatSaleIncomesAsync(cancellationToken);
+        await RemoveOrphanDuplicateTransportExpensesAsync(cancellationToken);
         await _cashMovement.CoalesceDuplicateRowsAsync(cancellationToken);
+        await EmployeeSalaryPayableSync.SyncAllAsync(_context, cancellationToken);
         await _feedService.RebuildFeedStockAsync(cancellationToken);
         return await GetIntegrityCheckAsync(cancellationToken);
     }
@@ -434,6 +436,49 @@ public partial class FinanceService
         await _context.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>Transport shipments own one expense; drop orphan transport expenses and their ledger rows.</summary>
+    private async Task RemoveOrphanDuplicateTransportExpensesAsync(CancellationToken cancellationToken)
+    {
+        var shipments = await _context.TransportShipments.AsNoTracking()
+            .Where(t => t.ExpenseId != null)
+            .Select(t => new { t.Id, t.ExpenseId, t.Cost, t.Date, t.DispatchRef })
+            .ToListAsync(cancellationToken);
+        var canonicalExpenseIds = shipments.Select(s => s.ExpenseId!.Value).ToHashSet();
+
+        var transportExpenses = await _context.Expenses
+            .Where(e => e.SourceType == FinanceSourceTypes.Transport || e.Type.Contains("Transport"))
+            .ToListAsync(cancellationToken);
+
+        foreach (var dup in transportExpenses)
+        {
+            var ownedByShipment = dup.SourceType == FinanceSourceTypes.Transport
+                                  && dup.SourceId is > 0
+                                  && shipments.Any(s => s.Id == dup.SourceId && s.ExpenseId == dup.Id);
+            if (ownedByShipment) continue;
+
+            if (dup.SourceType == FinanceSourceTypes.Transport && dup.SourceId is > 0 &&
+                shipments.Any(s => s.Id == dup.SourceId))
+            {
+                await _cashMovement.RemoveAsync($"fin-expense:{dup.Id}", cancellationToken);
+                _context.Expenses.Remove(dup);
+                continue;
+            }
+
+            if (canonicalExpenseIds.Contains(dup.Id)) continue;
+
+            var matchesShipment = shipments.Any(s =>
+                s.Cost == dup.Amount && s.Date == dup.Date &&
+                (dup.Comment?.Contains(s.DispatchRef ?? "", StringComparison.OrdinalIgnoreCase) == true
+                 || dup.Type.Contains("Transport", StringComparison.OrdinalIgnoreCase)));
+            if (!matchesShipment) continue;
+
+            await _cashMovement.RemoveAsync($"fin-expense:{dup.Id}", cancellationToken);
+            _context.Expenses.Remove(dup);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<RelinkUnpostedMoneyResultViewModel> RelinkUnpostedMoneyAsync(
         RelinkUnpostedMoneyViewModel model, CancellationToken cancellationToken = default)
     {
@@ -444,7 +489,9 @@ public partial class FinanceService
         if (!model.DryRun)
         {
             await RemoveOrphanDuplicateGoatSaleIncomesAsync(cancellationToken);
+            await RemoveOrphanDuplicateTransportExpensesAsync(cancellationToken);
             await _cashMovement.CoalesceDuplicateRowsAsync(cancellationToken);
+            await EmployeeSalaryPayableSync.SyncAllAsync(_context, cancellationToken);
         }
 
         var incomeAccountById = await _context.GoatSales.AsNoTracking()
@@ -757,7 +804,7 @@ public partial class FinanceService
                 ap = payablesNow;
             else
             {
-                ap = payables.Where(p => p.Date >= start && p.Date < end && p.Status is PayableStatus.Open or PayableStatus.Partial
+                ap = payables.Where(p => p.Date < end && p.Status is PayableStatus.Open or PayableStatus.Partial
                                          && !p.Description.StartsWith("Loan", StringComparison.OrdinalIgnoreCase))
                     .Sum(p => p.Amount - p.PaidAmount);
             }

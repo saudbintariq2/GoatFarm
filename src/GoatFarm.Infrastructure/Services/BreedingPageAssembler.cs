@@ -910,7 +910,7 @@ internal static class BreedingPageAssembler
             var carrying = live.Count(z => PregnancyRules.IsConfirmedPregnant(z) &&
                 string.Equals(z.BuckTag, x.Tag, StringComparison.OrdinalIgnoreCase));
             var withBuck = sireCounts is not null && sireCounts.TryGetValue(x.Tag, out var sc)
-                ? sc.ActiveCrossTotal
+                ? sc.WithBuckInPen
                 : live.Count(z =>
                     doesWithBuck.Contains(z.Id) &&
                     string.Equals(z.BuckTag, x.Tag, StringComparison.OrdinalIgnoreCase));

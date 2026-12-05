@@ -39,6 +39,7 @@ public class LedgerService : ILedgerService
         var monthTx = tx.Where(t => t.Date >= monthStart && t.Date <= monthEnd).Take(300).ToList();
         var invoices = await _context.CustomerInvoices.AsNoTracking().Include(i => i.Customer)
             .OrderByDescending(i => i.Date).Take(400).ToListAsync(cancellationToken);
+        await EmployeeSalaryPayableSync.SyncAllAsync(_context, cancellationToken);
         var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, MonthHelper.CurrentMonthKey(), cancellationToken);
         var (payablesMerged, payablesOpen, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, cancellationToken);
         var payables = await _context.SupplierPayables.AsNoTracking()
@@ -268,6 +269,18 @@ public class LedgerService : ILedgerService
         {
             row = new SupplierPayable();
             _context.SupplierPayables.Add(row);
+        }
+
+        if (model.Id is > 0
+            && string.Equals(row.SourceType, FinanceSourceTypes.EmployeeSalary, StringComparison.Ordinal)
+            && !string.IsNullOrWhiteSpace(row.SourceId)
+            && row.SourceId.Contains(':', StringComparison.Ordinal))
+        {
+            var lockedMonth = row.SourceId[(row.SourceId.IndexOf(':') + 1)..];
+            if (!string.Equals(model.Description.Trim(), $"Salary {lockedMonth}", StringComparison.OrdinalIgnoreCase)
+                || model.Date != row.Date)
+                throw new InvalidOperationException(
+                    "Salary bills are fixed to their month. Add a new bill for the new month instead of changing this one.");
         }
 
         row.SupplierName = model.SupplierName.Trim();

@@ -127,6 +127,25 @@ public class CashMovementService : ICashMovementService
             if (o.Kind == LedgerTransactionKind.Expense
                 && o.Notes?.Contains("Transport", StringComparison.OrdinalIgnoreCase) == true)
             {
+                var shipmentExpense = await _context.TransportShipments.AsNoTracking()
+                    .Where(t => t.ExpenseId != null && t.Cost == o.Amount && t.Date == o.Date)
+                    .Select(t => t.ExpenseId!.Value)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (shipmentExpense > 0)
+                {
+                    var proper = $"fin-expense:{shipmentExpense}";
+                    if (keyedRefs.Contains(proper))
+                        _context.LedgerTransactions.Remove(o);
+                    else
+                    {
+                        if (string.IsNullOrEmpty(o.Reference) || !o.Reference.StartsWith("fin-expense:", StringComparison.Ordinal))
+                            o.Reference = proper;
+                        keyedRefs.Add(proper);
+                    }
+
+                    continue;
+                }
+
                 var expense = await _context.Expenses.AsNoTracking()
                     .Where(e => e.SourceType == FinanceSourceTypes.Transport && e.Amount == o.Amount && e.Date == o.Date)
                     .Select(e => e.Id)
@@ -139,6 +158,45 @@ public class CashMovementService : ICashMovementService
                     else if (string.IsNullOrEmpty(o.Reference) || !o.Reference.StartsWith("fin-expense:", StringComparison.Ordinal))
                         o.Reference = proper;
                 }
+            }
+        }
+
+        var shipmentRefs = await _context.TransportShipments.AsNoTracking()
+            .Where(t => t.ExpenseId != null)
+            .Select(t => $"fin-expense:{t.ExpenseId!.Value}")
+            .ToListAsync(cancellationToken);
+        var canonicalTransportRefs = shipmentRefs.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var keyedExpenseRows = await _context.LedgerTransactions
+            .Where(t => t.Reference != null && t.Reference.StartsWith("fin-expense:"))
+            .OrderBy(t => t.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var g in keyedExpenseRows.GroupBy(t => t.Reference!, StringComparer.OrdinalIgnoreCase))
+        {
+            var rows = g.ToList();
+            if (rows.Count <= 1) continue;
+            var keep = rows.FirstOrDefault(r => r.Notes?.StartsWith("Transport ", StringComparison.OrdinalIgnoreCase) == true)
+                       ?? rows[0];
+            foreach (var dup in rows.Where(r => r.Id != keep.Id))
+                _context.LedgerTransactions.Remove(dup);
+        }
+
+        if (canonicalTransportRefs.Count > 0)
+        {
+            var transportRows = await _context.LedgerTransactions
+                .Where(t => t.Kind == LedgerTransactionKind.Expense
+                            && t.Notes != null
+                            && t.Notes.Contains("Transport", StringComparison.OrdinalIgnoreCase))
+                .ToListAsync(cancellationToken);
+            foreach (var g in transportRows.GroupBy(t => (t.Date, t.Amount, t.AccountId)))
+            {
+                var rows = g.ToList();
+                if (rows.Count <= 1) continue;
+                var keyedRows = rows.Where(r => r.Reference != null && canonicalTransportRefs.Contains(r.Reference)).ToList();
+                if (keyedRows.Count == 0) continue;
+                var keep = keyedRows.FirstOrDefault(r => r.Notes!.StartsWith("Transport ", StringComparison.OrdinalIgnoreCase)) ?? keyedRows[0];
+                foreach (var dup in rows.Where(r => r.Id != keep.Id))
+                    _context.LedgerTransactions.Remove(dup);
             }
         }
 

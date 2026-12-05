@@ -86,23 +86,6 @@ internal static class FinancePayablesBuilder
             });
         }
 
-        var month = MonthHelper.CurrentMonthKey();
-        foreach (var s in payrollOutstanding.Where(x => x.Balance > 0.01m))
-        {
-            rows.Add(new SupplierPayableRowViewModel
-            {
-                Id = 0,
-                SupplierName = s.Name,
-                DateDisplay = month + "-01",
-                Description = $"Salary {month}",
-                Amount = s.Balance,
-                PaidAmount = 0,
-                Status = "Open",
-                DueDateDisplay = null,
-                CanPayFromUi = false
-            });
-        }
-
         var ordered = rows.OrderBy(r => r.DueDateDisplay ?? "9999-99-99").ThenByDescending(r => r.DateDisplay).ToList();
         decimal LoansOpen(IEnumerable<SupplierPayableRowViewModel> r) => r
             .Where(p => p.Description.StartsWith("Loan", StringComparison.OrdinalIgnoreCase))

@@ -94,6 +94,7 @@ public partial class FinanceService
 
         tx.Reference = $"{PayrollReferencePrefix}{kind}:{employee.Id}:{month}:{tx.Id}";
         await _context.SaveChangesAsync(cancellationToken);
+        await EmployeeSalaryPayableSync.SyncAllAsync(_context, cancellationToken);
 
         return new PayrollPaymentResultViewModel
         {

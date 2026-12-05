@@ -13,6 +13,7 @@ public static class FinanceSourceTypes
     public const string FodderPl = "FodderPl";
     public const string Treatment = "Treatment";
     public const string ProductCostAllocation = "ProductCostAllocation";
+    public const string EmployeeSalary = "employee_salary";
 
     /// <summary>
     /// Expenses that record a cost without moving cash (paid later through a bill, spread from a purchase that
