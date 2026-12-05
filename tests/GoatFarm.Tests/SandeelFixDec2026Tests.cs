@@ -140,4 +140,46 @@ public class SandeelFixDec2026Tests
         Assert.Contains(bills, b => b.Description == $"Salary {priorKey}" && b.Date == priorMonth);
         Assert.Contains(bills, b => b.Description == $"Salary {currentKey}" && b.Date == thisMonth);
     }
+
+    [Fact]
+    public async Task SalarySync_DoesNotBackfillMonthsWithoutPayrollOrBill_G5()
+    {
+        var db = TestDb.Create();
+        db.Expenses.Add(new Expense { Type = "Other", Amount = 100, Date = new DateOnly(2024, 1, 5) });
+        var emp = new Employee { Name = "TEST Worker", MonthlySalary = 30_000 };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        for (var i = 3; i <= 10; i++)
+        {
+            var bogusMonth = new DateOnly(2026, i, 1);
+            var mk = $"{bogusMonth.Year:0000}-{bogusMonth.Month:00}";
+            db.SupplierPayables.Add(new SupplierPayable
+            {
+                SourceType = FinanceSourceTypes.EmployeeSalary,
+                SourceId = EmployeeSalaryPayableSync.SourceId(emp.Id, mk),
+                SupplierName = "TEST Worker",
+                Date = bogusMonth,
+                Description = $"Salary {mk}",
+                Amount = 30_000,
+                Status = PayableStatus.Open
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        await EmployeeSalaryPayableSync.SyncAllAsync(db);
+
+        var thisMonth = new DateOnly(TestDb.Today.Year, TestDb.Today.Month, 1);
+        var priorMonth = thisMonth.AddMonths(-1);
+        var allowed = new HashSet<DateOnly> { thisMonth, priorMonth };
+
+        var bills = await db.SupplierPayables
+            .Where(p => p.SupplierName == "TEST Worker" && p.Status != PayableStatus.Void)
+            .ToListAsync();
+        Assert.True(bills.Count <= 2, $"Expected at most current+prior month bills, got {bills.Count}");
+        Assert.All(bills, b => Assert.Contains(MonthStart(b.Date), allowed));
+    }
+
+    private static DateOnly MonthStart(DateOnly d) => new(d.Year, d.Month, 1);
 }

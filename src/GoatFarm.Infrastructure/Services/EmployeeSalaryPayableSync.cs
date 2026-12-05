@@ -9,6 +9,7 @@ namespace GoatFarm.Infrastructure.Services;
 
 /// <summary>
 /// One open SupplierPayable per employee per salary month. Never re-date an old bill when the calendar month changes.
+/// Does not back-fill historical months without payroll or an existing bill (see Sandeel G5 / S5).
 /// </summary>
 internal static class EmployeeSalaryPayableSync
 {
@@ -31,38 +32,73 @@ internal static class EmployeeSalaryPayableSync
                         && empId == employeeId && mk == monthKey && txKind == kind)
             .Sum(t => t.Amount);
 
+        var payrollMonthsByEmployee = new Dictionary<int, HashSet<string>>();
+        foreach (var t in payrollTx)
+        {
+            if (!TryParsePayrollReference(t.Reference!, out var empId, out var mk, out _))
+                continue;
+            if (!payrollMonthsByEmployee.TryGetValue(empId, out var set))
+                payrollMonthsByEmployee[empId] = set = new HashSet<string>(StringComparer.Ordinal);
+            set.Add(mk);
+        }
+
+        bool HasPayroll(int employeeId, string monthKey) =>
+            payrollMonthsByEmployee.TryGetValue(employeeId, out var set) && set.Contains(monthKey);
+
         var today = DateOnly.FromDateTime(DateTime.Today);
         var currentMonthStart = new DateOnly(today.Year, today.Month, 1);
-        var earliest = currentMonthStart.AddMonths(-24);
-        foreach (var e in employees)
-        {
-            if (e.StartDate is { } start && start > earliest)
-                earliest = new DateOnly(start.Year, start.Month, 1);
-        }
+        var priorMonthStart = currentMonthStart.AddMonths(-1);
+        var booksStartMonth = MonthStart(await GetBooksStartDateAsync(db, cancellationToken));
 
         var trackedBills = await db.SupplierPayables
             .Where(p => p.SourceType == FinanceSourceTypes.EmployeeSalary)
             .ToListAsync(cancellationToken);
         var byKey = trackedBills.ToDictionary(b => b.SourceId ?? "", StringComparer.OrdinalIgnoreCase);
 
-        for (var month = earliest; month <= currentMonthStart; month = month.AddMonths(1))
+        foreach (var e in employees)
         {
-            var monthKey = $"{month.Year:0000}-{month.Month:00}";
-            foreach (var e in employees)
+            var employmentStart = e.StartDate is { } sd ? MonthStart(sd) : booksStartMonth;
+            var months = new SortedSet<DateOnly>();
+            months.Add(priorMonthStart);
+            months.Add(currentMonthStart);
+
+            foreach (var bill in trackedBills)
             {
-                var empStart = e.StartDate is { } sd ? new DateOnly(sd.Year, sd.Month, 1) : earliest;
-                if (month < empStart) continue;
+                if (!TryParseSourceId(bill.SourceId, out var billEmpId, out _) || billEmpId != e.Id)
+                    continue;
+                months.Add(MonthStart(bill.Date));
+            }
+
+            if (payrollMonthsByEmployee.TryGetValue(e.Id, out var payrollMonths))
+            {
+                foreach (var mk in payrollMonths)
+                {
+                    if (DateOnly.TryParse(mk + "-01", out var m))
+                        months.Add(m);
+                }
+            }
+
+            foreach (var month in months)
+            {
+                if (month > currentMonthStart || month < employmentStart)
+                    continue;
+
+                var monthKey = $"{month.Year:0000}-{month.Month:00}";
+                var sid = SourceId(e.Id, monthKey);
+                var hasBill = byKey.ContainsKey(sid);
+                var hasPayroll = HasPayroll(e.Id, monthKey);
 
                 var due = StaffSalaryAccrual.ForMonth([e], month);
                 if (due <= 0) continue;
 
-                var sid = SourceId(e.Id, monthKey);
+                if (!ShouldMaterializeMonth(month, currentMonthStart, priorMonthStart, hasBill, hasPayroll))
+                    continue;
+
+                var isRollingWindow = month == currentMonthStart || month == priorMonthStart;
+                if (month < booksStartMonth && !hasBill && !hasPayroll && !isRollingWindow)
+                    continue;
+
                 var paid = SumFor(e.Id, monthKey, "advance") + SumFor(e.Id, monthKey, "salary");
-                var laterPaid = byKey.TryGetValue(sid, out var existingBill) && existingBill.Id > 0
-                    ? await PayableLedgerPaidAsync(db, existingBill.Id, cancellationToken)
-                    : 0;
-                var balance = due - paid - laterPaid;
-                if (balance <= 0.01m && !byKey.ContainsKey(sid)) continue;
 
                 if (!byKey.TryGetValue(sid, out var bill))
                 {
@@ -90,10 +126,85 @@ internal static class EmployeeSalaryPayableSync
             }
         }
 
+        await RemoveOrphanBackfillBillsAsync(db, trackedBills, payrollMonthsByEmployee, priorMonthStart, cancellationToken);
+
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>Keep bills tied to payroll or an existing row; also materialize current and prior month when salary is due.</summary>
+    private static bool ShouldMaterializeMonth(
+        DateOnly month,
+        DateOnly currentMonthStart,
+        DateOnly priorMonthStart,
+        bool hasExistingBill,
+        bool hasPayroll)
+    {
+        if (hasExistingBill || hasPayroll) return true;
+        return month == currentMonthStart || month == priorMonthStart;
+    }
+
+    private static async Task RemoveOrphanBackfillBillsAsync(
+        GoatFarmDbContext db,
+        List<SupplierPayable> employeeSalaryBills,
+        Dictionary<int, HashSet<string>> payrollMonthsByEmployee,
+        DateOnly priorMonthStart,
+        CancellationToken cancellationToken)
+    {
+        foreach (var bill in employeeSalaryBills.ToList())
+        {
+            if (bill.SourceType != FinanceSourceTypes.EmployeeSalary
+                || bill.Status == PayableStatus.Void
+                || bill.Status == PayableStatus.Paid)
+                continue;
+
+            if (!TryParseSourceId(bill.SourceId, out var empId, out var monthKey))
+                continue;
+
+            if (DateOnly.TryParse(monthKey + "-01", out var monthStart) && monthStart >= priorMonthStart)
+                continue;
+
+            if (payrollMonthsByEmployee.TryGetValue(empId, out var payrollMonths) && payrollMonths.Contains(monthKey))
+                continue;
+
+            if (bill.PaidAmount > 0.01m)
+                continue;
+
+            if (bill.Id > 0)
+            {
+                var ledgerPaid = await PayableLedgerPaidAsync(db, bill.Id, cancellationToken);
+                if (ledgerPaid > 0.01m)
+                    continue;
+            }
+
+            db.SupplierPayables.Remove(bill);
+        }
+    }
+
+    private static DateOnly MonthStart(DateOnly d) => new(d.Year, d.Month, 1);
+
+    private static async Task<DateOnly> GetBooksStartDateAsync(GoatFarmDbContext db, CancellationToken cancellationToken)
+    {
+        var firstIncome = await db.Incomes.MinAsync(i => (DateOnly?)i.Date, cancellationToken);
+        var firstExpense = await db.Expenses.MinAsync(e => (DateOnly?)e.Date, cancellationToken);
+        var firstFunding = await db.OwnerInvestments.MinAsync(o => (DateOnly?)o.Date, cancellationToken);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var candidates = new[] { firstIncome, firstExpense, firstFunding }.Where(d => d.HasValue).Select(d => d!.Value).ToList();
+        return candidates.Count > 0 ? candidates.Min() : today;
+    }
+
     public static string SourceId(int employeeId, string monthKey) => $"{employeeId}:{monthKey}";
+
+    private static bool TryParseSourceId(string? sourceId, out int employeeId, out string monthKey)
+    {
+        employeeId = 0;
+        monthKey = "";
+        if (string.IsNullOrWhiteSpace(sourceId)) return false;
+        var i = sourceId.IndexOf(':');
+        if (i <= 0 || i >= sourceId.Length - 1) return false;
+        if (!int.TryParse(sourceId[..i], out employeeId)) return false;
+        monthKey = sourceId[(i + 1)..];
+        return monthKey.Length == 7 && monthKey[4] == '-' && DateOnly.TryParse(monthKey + "-01", out _);
+    }
 
     private static async Task HealLegacySalaryBillsAsync(GoatFarmDbContext db, CancellationToken cancellationToken)
     {
