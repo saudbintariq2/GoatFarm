@@ -344,10 +344,10 @@ public class StatisticsService : IStatisticsService
         var alerts = new List<DashboardAlertViewModel>();
 
         foreach (var issue in integrity.Issues.Where(i => i.Severity == "critical").Take(3))
-            alerts.Add(new DashboardAlertViewModel { Severity = "critical", Message = issue.Message, Href = "/Finance?tab=overview" });
+            alerts.Add(new DashboardAlertViewModel { Severity = "critical", Message = issue.Message ?? issue.Code, Href = "/Finance?tab=overview" });
 
         foreach (var issue in integrity.Issues.Where(i => i.Severity is "warning" or "warn").Take(2))
-            alerts.Add(new DashboardAlertViewModel { Severity = "warning", Message = issue.Message, Href = "/Finance?tab=overview" });
+            alerts.Add(new DashboardAlertViewModel { Severity = "warning", Message = issue.Message ?? issue.Code, Href = "/Finance?tab=overview" });
 
         var feedCritical = feedStock.Where(s => s.DaysLeft is > 0 and < 7).ToList();
         if (feedCritical.Count > 0)
@@ -432,12 +432,18 @@ public class StatisticsService : IStatisticsService
             var price = milkProduct?.DefaultPrice ?? 0;
             if (price <= 0)
             {
-                var recentSale = await _context.ProductSales.AsNoTracking()
-                    .Where(s => s.ProductName != null && s.ProductName.Contains("milk", StringComparison.OrdinalIgnoreCase) && s.Qty > 0)
+                // Client-side filter: EF/Npgsql cannot translate string.Contains(..., StringComparison).
+                var recentSales = await _context.ProductSales.AsNoTracking()
+                    .Where(s => s.ProductName != null && s.Qty > 0)
                     .OrderByDescending(s => s.Date)
+                    .Take(80)
+                    .Select(s => new { s.ProductName, s.Amount, s.Qty })
+                    .ToListAsync(cancellationToken);
+                var unit = recentSales
+                    .Where(s => s.ProductName!.Contains("milk", StringComparison.OrdinalIgnoreCase))
                     .Select(s => s.Amount / s.Qty)
-                    .FirstOrDefaultAsync(cancellationToken);
-                price = recentSale;
+                    .FirstOrDefault();
+                price = unit;
             }
 
             if (price <= 0)
@@ -523,9 +529,10 @@ public class StatisticsService : IStatisticsService
         foreach (var a in auditRows)
         {
             var d = DateOnly.FromDateTime(a.CreatedDate.ToLocalTime());
-            var text = a.Summary.Contains('.', StringComparison.Ordinal) && !a.Summary.Contains(' ')
-                ? AuditText.ToText(a.Summary)
-                : a.Summary;
+            var summary = a.Summary ?? "";
+            var text = summary.Contains('.', StringComparison.Ordinal) && !summary.Contains(' ')
+                ? AuditText.ToText(summary)
+                : string.IsNullOrWhiteSpace(summary) ? "Activity" : summary;
             items.Add(new DashboardActivityViewModel
             {
                 Icon = "📝",

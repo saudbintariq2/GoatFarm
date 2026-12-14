@@ -1,3 +1,4 @@
+using GoatFarm.Application.Common;
 using GoatFarm.Application.Interfaces;
 using GoatFarm.Application.ViewModels.Finance;
 using GoatFarm.Domain.Entities;
@@ -50,6 +51,37 @@ public class FinanceOverviewStabilityTests
         var page = await svc.GetFinancePageAsync("2026-12", FinancePageLoadOptions.Overview);
         Assert.Equal("2026-12", page.Month);
         Assert.Empty(page.ClosedFinanceMonths);
+    }
+
+    [Fact]
+    public async Task Dashboard_DoesNotThrow_WithMilkInTankAndMilkNamedProductSale()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Bank", Kind = MoneyAccountKind.Bank, OpeningBalance = 0, IsActive = true });
+        db.MilkProductions.Add(new MilkProduction { Date = TestDb.Today, Liters = 12 });
+        db.ProductSales.Add(new ProductSale
+        {
+            Date = TestDb.Today,
+            ProductName = "Raw milk",
+            Qty = 2,
+            Rate = 100,
+            Amount = 200,
+            InvoiceNo = "M-1"
+        });
+        await db.SaveChangesAsync();
+
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var metrics = TestFarmMetrics.Create(db, goats);
+        var feed = new FeedService(db, goats, new MilkService(db), metrics);
+        var finance = new FinanceService(db, feed, new MilkService(db), new VaccineService(db));
+        var stats = new StatisticsService(
+            goats, feed, finance, new MilkService(db), new VaccineService(db),
+            new ReminderService(db), new BreedingService(db, goats, feed, metrics),
+            new LedgerService(db), new StubApprovalService(), metrics, db,
+            new MemoryCache(new MemoryCacheOptions()));
+
+        var dash = await stats.GetDashboardAsync(MonthHelper.CurrentMonthKey());
+        Assert.True(dash.LitersLeft > 0 || dash.ProductStockValue >= 0);
     }
 
     [Fact]
