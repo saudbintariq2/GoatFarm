@@ -1,7 +1,11 @@
+using GoatFarm.Application.Interfaces;
 using GoatFarm.Application.ViewModels.Finance;
 using GoatFarm.Domain.Entities;
+using GoatFarm.Domain.Enums;
 using GoatFarm.Infrastructure.Persistence;
 using GoatFarm.Infrastructure.Services;
+using GoatFarm.Infrastructure.Services.Extended;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace GoatFarm.Tests;
 
@@ -46,5 +50,54 @@ public class FinanceOverviewStabilityTests
         var page = await svc.GetFinancePageAsync("2026-12", FinancePageLoadOptions.Overview);
         Assert.Equal("2026-12", page.Month);
         Assert.Empty(page.ClosedFinanceMonths);
+    }
+
+    [Fact]
+    public async Task FinanceOverview_And_Dashboard_DoNotThrow_WithUnlinkedFundingNullNote()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Bank", Kind = MoneyAccountKind.Bank, OpeningBalance = 100_000, IsActive = true });
+        db.OwnerInvestments.Add(new OwnerInvestment { Note = "", Amount = 50_000, Date = TestDb.Today });
+        db.AppSettings.Add(new AppSetting { Key = FinanceMonthLockService.CashCountSettingKey, Value = "{not valid" });
+        await db.SaveChangesAsync();
+
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var metrics = TestFarmMetrics.Create(db, goats);
+        var feed = new FeedService(db, goats, new MilkService(db), metrics);
+        var finance = new FinanceService(db, feed, new MilkService(db), new VaccineService(db));
+        var stats = new StatisticsService(
+            goats,
+            feed,
+            finance,
+            new MilkService(db),
+            new VaccineService(db),
+            new ReminderService(db),
+            new BreedingService(db, goats, feed, metrics),
+            new LedgerService(db),
+            new StubApprovalService(),
+            metrics,
+            db,
+            new MemoryCache(new MemoryCacheOptions()));
+
+        var page = await finance.GetFinancePageAsync("2026-11", FinancePageLoadOptions.Overview);
+        var integ = await finance.GetIntegrityCheckAsync();
+        var dash = await stats.GetDashboardAsync("2026-11");
+
+        Assert.NotNull(page.BalanceSheet);
+        Assert.True(integ.UnlinkedFundingCount >= 1);
+        Assert.NotNull(dash.TopAlerts);
+    }
+
+    private sealed class StubApprovalService : IApprovalService
+    {
+        public Task<int> CountPendingAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<Application.ViewModels.Approval.ApprovalPageViewModel> GetPageAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Application.ViewModels.Approval.ApprovalPageViewModel());
+        public Task<Application.ViewModels.Approval.ApprovalRequestViewModel?> SubmitAsync(string module, string actionKey, string payloadJson, string userId, string? userDisplay, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Application.ViewModels.Approval.ApprovalRequestViewModel?>(null);
+        public Task<bool> ReviewAsync(int id, bool approve, string reviewerId, string? reviewerDisplay, string? note, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+        public Task<bool> NeedsApprovalAsync(string userId, string role, string action, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
     }
 }

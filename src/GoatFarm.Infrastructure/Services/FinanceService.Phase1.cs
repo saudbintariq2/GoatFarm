@@ -111,7 +111,7 @@ public partial class FinanceService
                 {
                     Severity = "critical",
                     Code = "UNLINKED_FEED_PURCHASE",
-                    Message = $"Feed purchase paid Rs {p.PaidAmount:N0} ({p.FeedType}) on {p.Date:yyyy-MM-dd} is not on Bank & Cash."
+                    Message = $"Feed purchase paid Rs {p.PaidAmount:N0} ({DisplayLabel(p.FeedType)}) on {p.Date:yyyy-MM-dd} is not on Bank & Cash."
                 });
             }
         }
@@ -130,7 +130,7 @@ public partial class FinanceService
                 {
                     Severity = "critical",
                     Code = "UNLINKED_VACCINE_PURCHASE",
-                    Message = $"Vaccine purchase paid Rs {v.PaidAmount:N0} ({v.Name}) on {v.Date:yyyy-MM-dd} is not on Bank & Cash."
+                    Message = $"Vaccine purchase paid Rs {v.PaidAmount:N0} ({DisplayLabel(v.Name)}) on {v.Date:yyyy-MM-dd} is not on Bank & Cash."
                 });
             }
         }
@@ -208,7 +208,7 @@ public partial class FinanceService
             {
                 Severity = "warn",
                 Code = "OVERPAID_PAYABLE",
-                Message = $"Payable to {p.SupplierName} is overpaid (owed Rs {p.Amount:N0}, paid Rs {p.PaidAmount:N0})."
+                Message = $"Payable to {DisplayLabel(p.SupplierName)} is overpaid (owed Rs {p.Amount:N0}, paid Rs {p.PaidAmount:N0})."
             });
         }
 
@@ -645,7 +645,7 @@ public partial class FinanceService
         var balances = ComputeLedgerBalances(accounts, tx);
         var cashAndBank = balances.Values.Sum();
 
-        var receivables = (page.Sales ?? []).Sum(s => s.Due);
+        var receivables = await OpenReceivablesAsync(page, cancellationToken);
         var livestock = page.LivestockValue;
         var fixedAssets = GetAssetsValue() + page.FixedAssetRegisterValue;
         var projects = page.ProjectSpend;
@@ -722,6 +722,18 @@ public partial class FinanceService
 
         return map;
     }
+
+    private async Task<decimal> OpenReceivablesAsync(FinancePageViewModel page, CancellationToken cancellationToken)
+    {
+        if (page.Sales is { Count: > 0 })
+            return page.Sales.Sum(s => s.Due);
+        return await _context.CustomerInvoices.AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Open || i.Status == InvoiceStatus.Partial)
+            .SumAsync(i => i.Amount - i.PaidAmount, cancellationToken);
+    }
+
+    private static string DisplayLabel(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? "—" : text.Trim();
 
     private static string Truncate(string? text, int max)
     {

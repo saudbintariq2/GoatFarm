@@ -346,7 +346,7 @@ public class StatisticsService : IStatisticsService
         foreach (var issue in integrity.Issues.Where(i => i.Severity == "critical").Take(3))
             alerts.Add(new DashboardAlertViewModel { Severity = "critical", Message = issue.Message, Href = "/Finance?tab=overview" });
 
-        foreach (var issue in integrity.Issues.Where(i => i.Severity == "warning").Take(2))
+        foreach (var issue in integrity.Issues.Where(i => i.Severity is "warning" or "warn").Take(2))
             alerts.Add(new DashboardAlertViewModel { Severity = "warning", Message = issue.Message, Href = "/Finance?tab=overview" });
 
         var feedCritical = feedStock.Where(s => s.DaysLeft is > 0 and < 7).ToList();

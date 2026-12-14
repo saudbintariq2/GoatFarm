@@ -565,7 +565,7 @@ public partial class FinanceService : IFinanceService
 
     private static string ComposeFundingNote(CreateOwnerInvestmentViewModel model)
     {
-        var purpose = model.Note.Trim();
+        var purpose = (model.Note ?? "").Trim();
         if (string.IsNullOrWhiteSpace(model.Shareholder)) return purpose;
         var kind = string.Equals(model.FundingType, "topup", StringComparison.OrdinalIgnoreCase)
             ? "Monthly top-up"
@@ -643,7 +643,8 @@ public partial class FinanceService : IFinanceService
         await EnrichBalanceSheetTotalsAsync(page, cancellationToken);
         if (!includeTabRegisters)
         {
-            page.Sales ??= [];
+            page.Sales = [];
+            page.Capex = [];
             page.FundingHistory = await _context.OwnerInvestments.AsNoTracking().OrderByDescending(o => o.Date)
                 .Select(o => new OwnerInvestmentViewModel { Id = o.Id, Note = o.Note, Amount = o.Amount, Date = o.Date })
                 .ToListAsync(cancellationToken);
