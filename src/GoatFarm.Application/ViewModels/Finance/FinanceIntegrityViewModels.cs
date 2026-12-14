@@ -30,6 +30,7 @@ public class FinanceBalanceSheetViewModel
     public decimal FixedAssetsValue { get; set; }
     public decimal ProjectSpend { get; set; }
     public decimal FeedStockValue { get; set; }
+    public decimal StaffAdvances { get; set; }
     public decimal TotalAssets { get; set; }
     public decimal PayablesOpen { get; set; }
     public decimal LoansOpen { get; set; }

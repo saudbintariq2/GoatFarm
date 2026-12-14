@@ -43,4 +43,5 @@ public interface IFinanceService
     Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default);
     Task SaveMonthlyCashCountAsync(SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default);
     Task<MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PartnerEquityRowViewModel>> GetPartnerEquityRowsAsync(decimal monthProfit, CancellationToken cancellationToken = default);
 }

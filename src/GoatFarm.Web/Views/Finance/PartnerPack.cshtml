@@ -73,7 +73,7 @@
     <section>
         <h2>Partner equity (@Model.Month)</h2>
         <table>
-            <tr><th>Partner</th><th class="num">Share</th><th class="num">Funded</th><th class="num">Withdrawn</th><th class="num">Profit share</th><th class="num">Balance</th></tr>
+            <tr><th>Partner</th><th class="num">Share</th><th class="num">Funded</th><th class="num">Withdrawn</th><th class="num">Profit (@Model.Month)</th><th class="num">Profit (all time)</th><th class="num">Balance</th></tr>
             @foreach (var row in Model.PartnerEquity)
             {
                 <tr>
@@ -82,6 +82,7 @@
                     <td class="num">@DisplayHelper.FormatRs(row.TotalFunded)</td>
                     <td class="num">@DisplayHelper.FormatRs(row.TotalWithdrawn)</td>
                     <td class="num">@DisplayHelper.FormatRs(row.ProfitThisMonth)</td>
+                    <td class="num">@DisplayHelper.FormatRs(row.ProfitAllTime)</td>
                     <td class="num">@DisplayHelper.FormatRs(row.Balance)</td>
                 </tr>
             }

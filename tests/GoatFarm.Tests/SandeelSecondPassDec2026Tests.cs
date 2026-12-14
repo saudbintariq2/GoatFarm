@@ -11,6 +11,41 @@ namespace GoatFarm.Tests;
 public class SandeelSecondPassDec2026Tests
 {
     [Fact]
+    public void PregnancyRate_OpenWithScanKids_WithoutConfirm_NotPregnant()
+    {
+        var events = new[]
+        {
+            new BreedingEvent
+            {
+                DoeId = 1,
+                MatedDate = new DateOnly(2026, 6, 1),
+                Outcome = BreedingOutcome.Open,
+                ScanKids = 2,
+                Id = 1
+            },
+            new BreedingEvent
+            {
+                DoeId = 2,
+                MatedDate = new DateOnly(2026, 6, 1),
+                Outcome = BreedingOutcome.ConfirmedPregnant,
+                Id = 2
+            },
+            new BreedingEvent
+            {
+                DoeId = 3,
+                MatedDate = new DateOnly(2026, 6, 1),
+                Outcome = BreedingOutcome.Empty,
+                Id = 3
+            }
+        };
+
+        var rate = PregnancyRateCalculator.Compute(events);
+        Assert.Equal(2, rate.Scanned);
+        Assert.Equal(1, rate.Pregnant);
+        Assert.Equal(50, rate.Rate);
+    }
+
+    [Fact]
     public void PregnancyRate_AbortedCountsAsScanned_NotPregnant()
     {
         var events = new[]

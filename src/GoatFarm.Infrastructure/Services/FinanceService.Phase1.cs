@@ -650,7 +650,8 @@ public partial class FinanceService
         var fixedAssets = GetAssetsValue() + page.FixedAssetRegisterValue;
         var projects = page.ProjectSpend;
         var feed = page.FeedStockValue;
-        var totalAssets = cashAndBank + receivables + livestock + fixedAssets + projects + feed;
+        var staffAdvances = await SumStaffAdvanceLedgerAsync(cancellationToken);
+        var totalAssets = cashAndBank + receivables + livestock + fixedAssets + projects + feed + staffAdvances;
 
         var monthKey = MonthHelper.CurrentMonthKey();
         var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, monthKey, cancellationToken);
@@ -674,6 +675,7 @@ public partial class FinanceService
             FixedAssetsValue = fixedAssets,
             ProjectSpend = projects,
             FeedStockValue = feed,
+            StaffAdvances = staffAdvances,
             TotalAssets = totalAssets,
             PayablesOpen = payablesOpen,
             LoansOpen = loansOpen,
@@ -827,5 +829,13 @@ public partial class FinanceService
         }
 
         return rows;
+    }
+
+    private async Task<decimal> SumStaffAdvanceLedgerAsync(CancellationToken cancellationToken)
+    {
+        var prefix = FinanceService.PayrollReferencePrefix + "advance:";
+        return await _context.LedgerTransactions.AsNoTracking()
+            .Where(t => t.Reference != null && t.Reference.StartsWith(prefix))
+            .SumAsync(t => (decimal?)t.Amount, cancellationToken) ?? 0;
     }
 }

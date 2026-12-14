@@ -81,6 +81,10 @@ public class ReportProfitShareRowViewModel
     public string Name { get; set; } = "";
     public decimal SharePercent { get; set; }
     public decimal ShareAmount { get; set; }
+    public decimal TotalFunded { get; set; }
+    public decimal TotalWithdrawn { get; set; }
+    public decimal ProfitAllTime { get; set; }
+    public decimal Balance { get; set; }
 }
 
 public class ReportProjectsSectionViewModel

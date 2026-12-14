@@ -312,9 +312,8 @@ public class ReportsService : IReportsService
     {
         var investments = await _context.OwnerInvestments.AsNoTracking()
             .OrderByDescending(o => o.Date).ToListAsync(cancellationToken);
-        var partners = await _context.ProfitSharePartners.AsNoTracking()
-            .Where(p => p.IsActive).OrderBy(p => p.Name).ToListAsync(cancellationToken);
         var inRange = investments.Where(o => range.Test(o.Date)).ToList();
+        var equity = await _financeService.GetPartnerEquityRowsAsync(netProfit, cancellationToken);
         return new ReportOwnersSectionViewModel
         {
             TotalFunding = investments.Sum(o => o.Amount),
@@ -325,11 +324,15 @@ public class ReportsService : IReportsService
                 Note = o.Note,
                 Amount = o.Amount
             }).ToList(),
-            ProfitPartners = partners.Select(p => new ReportProfitShareRowViewModel
+            ProfitPartners = equity.Select(row => new ReportProfitShareRowViewModel
             {
-                Name = p.Name,
-                SharePercent = p.SharePercent,
-                ShareAmount = netProfit > 0 ? Math.Round(netProfit * p.SharePercent / 100m, 0) : 0
+                Name = row.Name,
+                SharePercent = row.SharePercent,
+                ShareAmount = netProfit > 0 ? Math.Round(netProfit * row.SharePercent / 100m, 2) : 0,
+                TotalFunded = row.TotalFunded,
+                TotalWithdrawn = row.TotalWithdrawn,
+                ProfitAllTime = row.ProfitAllTime,
+                Balance = row.Balance
             }).ToList()
         };
     }

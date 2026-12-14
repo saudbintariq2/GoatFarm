@@ -419,6 +419,8 @@ public class AssistantToolTests
         public Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task SaveMonthlyCashCountAsync(SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default) => Task.FromResult(new MonthlyCashCountViewModel());
+        public Task<IReadOnlyList<PartnerEquityRowViewModel>> GetPartnerEquityRowsAsync(decimal monthProfit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<PartnerEquityRowViewModel>>([]);
     }
 
     private sealed class FakeReports : IReportsService

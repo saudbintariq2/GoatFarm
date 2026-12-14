@@ -345,6 +345,8 @@ public class AssistantServiceTests
         public Task SaveMonthlyCashCountAsync(Application.ViewModels.Finance.SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<Application.ViewModels.Finance.MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Application.ViewModels.Finance.MonthlyCashCountViewModel());
+        public Task<IReadOnlyList<Application.ViewModels.Finance.PartnerEquityRowViewModel>> GetPartnerEquityRowsAsync(decimal monthProfit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Application.ViewModels.Finance.PartnerEquityRowViewModel>>([]);
     }
 
     private sealed class UnusedReports : IReportsService

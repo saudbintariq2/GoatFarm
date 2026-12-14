@@ -132,15 +132,13 @@ public class StatisticsService : IStatisticsService
                 or GoatHealthState.Quarantine or GoatHealthState.Injured or GoatHealthState.WeakOffFeed)
             .Sum(h => h.Count);
 
-        var (vaccDueNow, vaccDueSoon) = await _vaccineService.GetDueCountsAsync(7, cancellationToken);
-
         var receivables = await _context.CustomerInvoices.AsNoTracking()
             .Where(i => i.Status == InvoiceStatus.Open || i.Status == InvoiceStatus.Partial)
             .SumAsync(i => i.Amount - i.PaidAmount, cancellationToken);
         var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, MonthHelper.CurrentMonthKey(), cancellationToken);
         var (_, payables, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, null, cancellationToken);
         var pendingApprovals = await _context.ApprovalRequests.CountAsync(a => a.Status == ApprovalStatus.Pending, cancellationToken);
-        var topAlerts = BuildTopAlerts(integrity, feedStock, vaccine.DueNowCount, receivables, payables, pendingApprovals);
+        var topAlerts = BuildTopAlerts(integrity, feedStock, vaccine.DueNowDoseCount, receivables, payables, pendingApprovals);
         var storedAlerts = (await FarmAlertStore.LoadAsync(_context, cancellationToken))
             .OrderBy(a => a.Severity == "critical" ? 0 : 1)
             .Select(a => new DashboardAlertViewModel { Severity = a.Severity, Message = a.Message, Href = a.Href })
@@ -214,14 +212,14 @@ public class StatisticsService : IStatisticsService
             HealthHealthy = healthHealthy,
             HealthUnderObservation = healthObs,
             HealthSick = healthSick,
-            PendingVaccinations = vaccDueNow,
-            VaccinesDueNow = vaccDueNow,
-            VaccinesDueSoon = vaccDueSoon,
-            VaccinationDueSubtext = vaccDueNow == 0 && vaccDueSoon == 0
-                ? "All up to date"
-                : string.IsNullOrWhiteSpace(vaccine.DueNowNote) || vaccine.DueNowNote == "all up to date"
-                    ? $"{vaccDueNow} due now · {vaccDueSoon} next 7 days"
-                    : vaccine.DueNowNote,
+            PendingVaccinations = vaccine.DueNowCount,
+            VaccinesDueNow = vaccine.DueNowCount,
+            VaccinesDueSoon = vaccine.UpcomingCount,
+            VaccinationDueSubtext = string.IsNullOrWhiteSpace(vaccine.DueNowNote) || vaccine.DueNowNote == "all up to date"
+                ? vaccine.UpcomingCount > 0
+                    ? $"{vaccine.DueNowCount} due now · {vaccine.UpcomingCount} next {vaccine.RemindDays} days"
+                    : "All up to date"
+                : vaccine.DueNowNote,
             RecentActivities = activities,
             RecentSales = recentSales,
             RecentExpenses = recentExpenses,
@@ -440,6 +438,13 @@ public class StatisticsService : IStatisticsService
                     .Select(s => s.Amount / s.Qty)
                     .FirstOrDefaultAsync(cancellationToken);
                 price = recentSale;
+            }
+
+            if (price <= 0)
+            {
+                var landed = await _farmMetrics.FeedCostPerLitreAsync(DateOnly.FromDateTime(DateTime.Today), cancellationToken: cancellationToken);
+                if (landed.CostPerLitre is decimal milkUnit && milkUnit > 0)
+                    price = milkUnit;
             }
 
             total += rawMilkLitersInTank * price;

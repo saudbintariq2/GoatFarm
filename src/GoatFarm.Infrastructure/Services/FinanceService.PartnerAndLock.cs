@@ -133,6 +133,11 @@ public partial class FinanceService
     public Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) =>
         MonthLocks.ReopenMonthAsync(monthKey, cancellationToken);
 
+    public Task<IReadOnlyList<PartnerEquityRowViewModel>> GetPartnerEquityRowsAsync(
+        decimal monthProfit,
+        CancellationToken cancellationToken = default) =>
+        BuildPartnerEquityAsync(monthProfit, cancellationToken);
+
     public async Task<IReadOnlyList<PartnerEquityRowViewModel>> BuildPartnerEquityAsync(
         decimal monthProfit,
         CancellationToken cancellationToken = default)
@@ -153,6 +158,7 @@ public partial class FinanceService
             return (idx > 0 ? note[..idx] : note).Trim();
         }
 
+        var cumulativeProfit = await GetCumulativeProfitAsync(cancellationToken);
         var rows = new List<PartnerEquityRowViewModel>();
         foreach (var p in partners)
         {
@@ -162,6 +168,7 @@ public partial class FinanceService
                     string.Equals(PartnerFromNote(w.Comment), p.Name, StringComparison.OrdinalIgnoreCase))
                 .Sum(w => w.Amount);
             var profitShare = monthProfit > 0 ? monthProfit * (p.SharePercent / 100m) : 0;
+            var profitAllTime = cumulativeProfit > 0 ? cumulativeProfit * (p.SharePercent / 100m) : 0;
             rows.Add(new PartnerEquityRowViewModel
             {
                 Name = p.Name,
@@ -169,7 +176,8 @@ public partial class FinanceService
                 TotalFunded = funded,
                 TotalWithdrawn = withdrawn,
                 ProfitThisMonth = profitShare,
-                Balance = funded + profitShare - withdrawn
+                ProfitAllTime = profitAllTime,
+                Balance = funded + profitAllTime - withdrawn
             });
         }
 

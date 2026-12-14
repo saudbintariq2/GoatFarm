@@ -12,9 +12,9 @@ public readonly record struct PregnancyRate(int Scanned, int Pregnant, int Waiti
 /// </summary>
 public static class PregnancyRateCalculator
 {
+    /// <summary>Counted in the pregnancy rate numerator — confirmed scan or already kidded from that cross.</summary>
     public static bool IsPregnant(BreedingEvent e) =>
-        e.Outcome is BreedingOutcome.ConfirmedPregnant or BreedingOutcome.Kidded
-        || (e.Outcome == BreedingOutcome.Open && e.ScanKids is > 0);
+        e.Outcome is BreedingOutcome.ConfirmedPregnant or BreedingOutcome.Kidded;
 
     public static bool IsScannedOutcome(BreedingEvent e) =>
         IsPregnant(e) || e.Outcome is BreedingOutcome.Empty or BreedingOutcome.Aborted;

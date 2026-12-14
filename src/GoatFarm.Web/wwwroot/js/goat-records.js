@@ -5158,8 +5158,8 @@ const GoatRecords = (() => {
     const repOwnPartners = document.getElementById('repOwnPartners');
     if (repOwnPartners) {
       repOwnPartners.innerHTML = (!d.financeHidden && own.profitPartners?.length ? own.profitPartners.map(p =>
-        `<tr><td><b>${esc(p.name)}</b></td><td class="num-cell">${p.sharePercent}%</td><td class="num-cell">${rs(p.shareAmount)}</td></tr>`).join('')
-        : `<tr><td colspan="3" class="empty">${d.financeHidden ? 'Profit share is restricted.' : 'Add partners under Finance → ledger.'}</td></tr>`);
+        `<tr><td><b>${esc(p.name)}</b></td><td class="num-cell">${p.sharePercent}%</td><td class="num-cell">${rs(p.totalFunded || 0)}</td><td class="num-cell">${rs(p.totalWithdrawn || 0)}</td><td class="num-cell">${rs(p.shareAmount)}</td><td class="num-cell">${rs(p.profitAllTime || 0)}</td><td class="num-cell" style="font-weight:700">${rs(p.balance || 0)}</td></tr>`).join('')
+        : `<tr><td colspan="7" class="empty">${d.financeHidden ? 'Profit share is restricted.' : 'Add partners under Finance → ledger.'}</td></tr>`);
     }
 
     const repCompareRows = document.getElementById('repCompareRows');

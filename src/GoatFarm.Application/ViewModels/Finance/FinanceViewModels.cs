@@ -384,6 +384,7 @@ public class PartnerEquityRowViewModel
     public decimal TotalFunded { get; set; }
     public decimal TotalWithdrawn { get; set; }
     public decimal ProfitThisMonth { get; set; }
+    public decimal ProfitAllTime { get; set; }
     public decimal Balance { get; set; }
 }
 

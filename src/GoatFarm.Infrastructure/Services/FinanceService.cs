@@ -653,7 +653,8 @@ public partial class FinanceService : IFinanceService
         foreach (var sale in productRows.Where(s => InMonth(s.Date)))
         {
             var match = invoiceRows.FirstOrDefault(i =>
-                i.CustomerId == sale.CustomerId && i.Date == sale.Date && i.Amount == sale.Amount && i.Description.StartsWith("Product sale"));
+                i.CustomerId == sale.CustomerId && i.Date == sale.Date && i.Amount == sale.Amount
+                && (i.Description?.StartsWith("Product sale", StringComparison.Ordinal) ?? false));
             if (match is not null) matchedInvoiceIds.Add(match.Id);
             var received = match?.PaidAmount ?? (sale.IsCredit ? 0 : sale.Amount);
             var due = Math.Max(0, sale.Amount - received);
@@ -702,7 +703,7 @@ public partial class FinanceService : IFinanceService
                 Id = invoice.Id,
                 DateDisplay = invoice.Date.ToString("yyyy-MM-dd"),
                 Kind = invoice.Description,
-                Customer = invoice.Customer.Name,
+                Customer = invoice.Customer?.Name ?? "—",
                 Status = due <= 0 ? "Paid" : invoice.PaidAmount > 0 ? "Part paid" : "Credit",
                 Amount = invoice.Amount,
                 Received = invoice.PaidAmount,
