@@ -634,7 +634,10 @@ public partial class FinanceService : IFinanceService
         page.Trend = trend;
 
         if (!includeTabRegisters)
+        {
+            page.Sales ??= [];
             return;
+        }
 
         var matchedInvoiceIds = new HashSet<int>();
         var sales = new List<SaleRegisterRowViewModel>();

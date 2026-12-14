@@ -645,7 +645,7 @@ public partial class FinanceService
         var balances = ComputeLedgerBalances(accounts, tx);
         var cashAndBank = balances.Values.Sum();
 
-        var receivables = page.Sales.Sum(s => s.Due);
+        var receivables = (page.Sales ?? []).Sum(s => s.Due);
         var livestock = page.LivestockValue;
         var fixedAssets = GetAssetsValue() + page.FixedAssetRegisterValue;
         var projects = page.ProjectSpend;
