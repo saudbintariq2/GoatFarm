@@ -40,8 +40,9 @@ public class LedgerService : ILedgerService
         var invoices = await _context.CustomerInvoices.AsNoTracking().Include(i => i.Customer)
             .OrderByDescending(i => i.Date).Take(400).ToListAsync(cancellationToken);
         await EmployeeSalaryPayableSync.SyncAllAsync(_context, cancellationToken);
-        var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, MonthHelper.CurrentMonthKey(), cancellationToken);
-        var (payablesMerged, payablesOpen, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, cancellationToken);
+        var monthKey = $"{m.Year:0000}-{m.Month:00}";
+        var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, monthKey, cancellationToken);
+        var (payablesMerged, payablesOpen, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, monthEnd, cancellationToken);
         var payables = await _context.SupplierPayables.AsNoTracking()
             .OrderByDescending(p => p.Date).Take(400).ToListAsync(cancellationToken);
         var budget = await _context.BudgetLines.AsNoTracking()
@@ -128,7 +129,7 @@ public class LedgerService : ILedgerService
         var assets = await _context.Assets.AsNoTracking().SumAsync(a => a.Cost, cancellationToken)
             + await _context.FixedAssetRegisters.AsNoTracking().SumAsync(a => a.Cost, cancellationToken);
         var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, MonthHelper.CurrentMonthKey(), cancellationToken);
-        var (_, payables, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, cancellationToken);
+        var (_, payables, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, null, cancellationToken);
 
         var cashIn = tx.Where(t => t.Kind is LedgerTransactionKind.Income or LedgerTransactionKind.InvoicePayment).Sum(t => t.Amount);
         var cashOut = tx.Where(t => t.Kind is LedgerTransactionKind.Expense or LedgerTransactionKind.PayablePayment).Sum(t => t.Amount);
@@ -362,7 +363,18 @@ public class LedgerService : ILedgerService
         row.IsActive = model.IsActive;
         row.UpdatedDate = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
+        if (model.ValidatePercentTotal)
+            await EnsureProfitPartnersTotal100Async(cancellationToken);
         return new { id = row.Id };
+    }
+
+    private async Task EnsureProfitPartnersTotal100Async(CancellationToken cancellationToken)
+    {
+        var total = await _context.ProfitSharePartners.AsNoTracking()
+            .Where(p => p.IsActive)
+            .SumAsync(p => p.SharePercent, cancellationToken);
+        if (Math.Abs(total - 100m) > 0.01m)
+            throw new InvalidOperationException($"Active partners must add up to 100% (now {total:N2}%).");
     }
 
     public async Task<object> SaveCustomerAsync(SaveBusinessCustomerViewModel model, CancellationToken cancellationToken = default)
@@ -431,6 +443,8 @@ public class LedgerService : ILedgerService
             UpdatedDate = DateTime.UtcNow
         });
         await _context.SaveChangesAsync(cancellationToken);
+        if (string.Equals(row.SourceType, FinanceSourceTypes.EmployeeSalary, StringComparison.Ordinal))
+            await EmployeeSalaryPayableSync.SyncAllAsync(_context, cancellationToken);
         return new { id = row.Id, paid = row.PaidAmount };
     }
 

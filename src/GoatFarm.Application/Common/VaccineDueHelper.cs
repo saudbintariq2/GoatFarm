@@ -81,6 +81,23 @@ public static class VaccineDueHelper
             var intervalDays = (v.Months ?? 12) * 30;
             nextDate = last.AddDays(intervalDays);
         }
+        else if (v.Scope == VaccineScope.All)
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            if (v.MinAgeDays is int minAgeFirst && minAgeFirst > 0)
+            {
+                var ageDays = HerdRules.AgeDays(g, today);
+                if (ageDays is not null && ageDays < minAgeFirst)
+                {
+                    var born = BreedingRules.BirthDate(g) ?? g.EventDate;
+                    nextDate = born.AddDays(minAgeFirst);
+                }
+                else
+                    nextDate = today;
+            }
+            else
+                nextDate = today;
+        }
         else
         {
             var born = BreedingRules.BirthDate(g) ?? g.EventDate;
@@ -92,6 +109,10 @@ public static class VaccineDueHelper
 
         return (nextDate, daysUntil(nextDate));
     }
+
+    /// <summary>True when the goat has no recorded dose for an "All goats" vaccine (new arrivals).</summary>
+    public static bool MissingAnyAllGoatsVaccine(Goat g, IEnumerable<Vaccine> vaccines, IReadOnlyList<VaccinationHistory> log) =>
+        vaccines.Any(v => v.Scope == VaccineScope.All && !log.Any(l => l.GoatId == g.Id && l.VaccineId == v.Id));
 
     private static DateOnly LastVaccinationDate(int goatId, int vaccineId, IReadOnlyList<VaccinationHistory> log) =>
         log.Where(l => l.GoatId == goatId && l.VaccineId == vaccineId)

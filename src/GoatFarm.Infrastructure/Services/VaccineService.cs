@@ -28,7 +28,8 @@ public class VaccineService : IVaccineService
 
         var dueNow = new List<VaccineDueRowViewModel>();
         var upcoming = new List<VaccineUpcomingRowViewModel>();
-        var totalDue = 0;
+        var totalDoses = 0;
+        var dueGoatIds = new HashSet<int>();
         var upCount = 0;
 
         foreach (var v in vaccines)
@@ -36,14 +37,18 @@ public class VaccineService : IVaccineService
             var dueGoats = GetDueGoats(v, goats, log);
             if (dueGoats.Count > 0)
             {
-                totalDue += dueGoats.Count;
+                totalDoses += dueGoats.Count;
+                foreach (var g in dueGoats)
+                    dueGoatIds.Add(g.Id);
                 dueNow.Add(new VaccineDueRowViewModel
                 {
                     VaccineId = v.Id,
                     VaccineName = v.Name,
                     ScopeDisplay = DisplayHelper.GetScopeLabel(v.Scope),
                     GoatTags = dueGoats.Select(g => g.Tag).ToList(),
-                    DueCount = dueGoats.Count
+                    DueCount = dueGoats.Count,
+                    PriorityNewArrival = dueGoats.Any(g =>
+                        VaccineDueHelper.MissingAnyAllGoatsVaccine(g, vaccines, log))
                 });
             }
 
@@ -114,11 +119,23 @@ public class VaccineService : IVaccineService
             .ToListAsync(cancellationToken);
         var purchases = purchaseRows.Select(p => MapPurchase(p, acctName)).ToList();
 
+        dueNow = dueNow
+            .OrderByDescending(r => r.GoatTags.Any(t => goats.FirstOrDefault(g => g.Tag == t) is { } gg
+                                                 && VaccineDueHelper.MissingAnyAllGoatsVaccine(gg, vaccines, log)))
+            .ThenBy(r => r.VaccineName)
+            .ToList();
+
+        var dueGoatCount = dueGoatIds.Count;
+        var dueNote = totalDoses == 0
+            ? "all up to date"
+            : $"{dueGoatCount} goat{(dueGoatCount == 1 ? "" : "s")} · {totalDoses} dose{(totalDoses == 1 ? "" : "s")} due";
+
         return new VaccinePageViewModel
         {
             VaccineCount = vaccines.Count,
-            DueNowCount = totalDue,
-            DueNowNote = totalDue > 0 ? "goats waiting for a shot" : "all up to date",
+            DueNowCount = dueGoatCount,
+            DueNowDoseCount = totalDoses,
+            DueNowNote = dueNote,
             UpcomingCount = upCount,
             UpcomingNote = $"due within {window} days",
             RemindDays = window,
@@ -320,8 +337,8 @@ public class VaccineService : IVaccineService
         var vaccines = await _context.Vaccines.AsNoTracking().ToListAsync(cancellationToken);
         var log = await _context.VaccinationHistories.AsNoTracking().ToListAsync(cancellationToken);
 
-        var dueNow = 0;
-        var dueSoon = 0;
+        var dueGoatIds = new HashSet<int>();
+        var dueSoonGoats = new HashSet<int>();
         foreach (var v in vaccines)
         {
             foreach (var g in GoatsInScope(v, goats))
@@ -329,13 +346,13 @@ public class VaccineService : IVaccineService
                 var next = NextDue(g, v, log);
                 if (next is null) continue;
                 if (next.Value.Days <= 0)
-                    dueNow++;
+                    dueGoatIds.Add(g.Id);
                 else if (next.Value.Days <= soonDays)
-                    dueSoon++;
+                    dueSoonGoats.Add(g.Id);
             }
         }
 
-        return (dueNow, dueSoon);
+        return (dueGoatIds.Count, dueSoonGoats.Count);
     }
 
     public decimal GetVaccinePurchasedMonthly(string month)

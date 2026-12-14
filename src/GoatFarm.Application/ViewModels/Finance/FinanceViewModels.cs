@@ -97,6 +97,8 @@ public class RecordPayrollPaymentViewModel
     public int AccountId { get; set; }
     public string Kind { get; set; } = "salary";
     public string? Note { get; set; }
+    public bool ConfirmOverdraft { get; set; }
+    public string? OverdraftReason { get; set; }
 }
 
 public class PayrollPaymentResultViewModel
@@ -188,7 +190,40 @@ public class CreateExpenseViewModel
     /// <summary>Set after the user has seen and accepted a possible-duplicate warning.</summary>
     public bool ConfirmPossibleDuplicate { get; set; }
 
+    public bool ConfirmOverdraft { get; set; }
+
+    [StringLength(300)]
+    public string? OverdraftReason { get; set; }
+
     public int? AccountId { get; set; }
+}
+
+public class CreatePartnerWithdrawalViewModel
+{
+    [Required]
+    public string Partner { get; set; } = string.Empty;
+
+    [Required]
+    public DateOnly Date { get; set; }
+
+    [Range(0.01, double.MaxValue)]
+    public decimal Amount { get; set; }
+
+    public string? Note { get; set; }
+
+    public int? AccountId { get; set; }
+    public bool ConfirmOverdraft { get; set; }
+    public string? OverdraftReason { get; set; }
+}
+
+public class ReopenFinanceMonthViewModel
+{
+    [Required]
+    public string Month { get; set; } = string.Empty;
+
+    [Required]
+    [StringLength(500)]
+    public string Reason { get; set; } = string.Empty;
 }
 
 public class CreateOwnerInvestmentViewModel
@@ -209,6 +244,8 @@ public class CreateOwnerInvestmentViewModel
     public int? AccountId { get; set; }
 
     public bool ConfirmPossibleDuplicate { get; set; }
+    public bool ConfirmOverdraft { get; set; }
+    public string? OverdraftReason { get; set; }
 }
 
 public class FinanceLineViewModel
@@ -314,6 +351,40 @@ public class FinancePageViewModel
     public FinanceIntegrityViewModel Integrity { get; set; } = new();
     public IReadOnlyList<FinanceMonthlyClosingRowViewModel> MonthlyClosing { get; set; } = [];
     public FinanceCashFlowViewModel CashFlow { get; set; } = new();
+    public IReadOnlyList<string> ClosedFinanceMonths { get; set; } = [];
+    public IReadOnlyList<PartnerEquityRowViewModel> PartnerEquity { get; set; } = [];
+    public MonthlyCashCountViewModel MonthlyCashCount { get; set; } = new();
+}
+
+public class SaveMonthlyCashCountViewModel
+{
+    [Required]
+    public string Month { get; set; } = string.Empty;
+
+    public decimal FarmCashCounted { get; set; }
+    public decimal BankStatementBalance { get; set; }
+    public string? Note { get; set; }
+}
+
+public class MonthlyCashCountViewModel
+{
+    public decimal FarmCashCounted { get; set; }
+    public decimal BankStatementBalance { get; set; }
+    public decimal CashBookBalance { get; set; }
+    public decimal BankBookBalance { get; set; }
+    public decimal CashVariance { get; set; }
+    public decimal BankVariance { get; set; }
+    public string? Note { get; set; }
+}
+
+public class PartnerEquityRowViewModel
+{
+    public string Name { get; set; } = string.Empty;
+    public decimal SharePercent { get; set; }
+    public decimal TotalFunded { get; set; }
+    public decimal TotalWithdrawn { get; set; }
+    public decimal ProfitThisMonth { get; set; }
+    public decimal Balance { get; set; }
 }
 
 /// <summary>Cash flow read only from Bank &amp; Cash ledger rows. Closing equals the account balances.</summary>

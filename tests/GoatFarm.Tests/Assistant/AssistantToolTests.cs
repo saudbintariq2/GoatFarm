@@ -413,6 +413,12 @@ public class AssistantToolTests
             Task.FromResult(new FundLivestockResultViewModel());
         public Task<PayrollPaymentResultViewModel> RecordPayrollPaymentAsync(RecordPayrollPaymentViewModel model, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PayrollPaymentResultViewModel());
+        public Task<ExpenseViewModel> AddPartnerWithdrawalAsync(CreatePartnerWithdrawalViewModel model, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetClosedFinanceMonthsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SaveMonthlyCashCountAsync(SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default) => Task.FromResult(new MonthlyCashCountViewModel());
     }
 
     private sealed class FakeReports : IReportsService

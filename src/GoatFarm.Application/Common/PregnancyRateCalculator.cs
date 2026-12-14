@@ -13,8 +13,11 @@ public readonly record struct PregnancyRate(int Scanned, int Pregnant, int Waiti
 public static class PregnancyRateCalculator
 {
     public static bool IsPregnant(BreedingEvent e) =>
-        e.Outcome is BreedingOutcome.ConfirmedPregnant or BreedingOutcome.Kidded or BreedingOutcome.Aborted
+        e.Outcome is BreedingOutcome.ConfirmedPregnant or BreedingOutcome.Kidded
         || (e.Outcome == BreedingOutcome.Open && e.ScanKids is > 0);
+
+    public static bool IsScannedOutcome(BreedingEvent e) =>
+        IsPregnant(e) || e.Outcome is BreedingOutcome.Empty or BreedingOutcome.Aborted;
 
     public static PregnancyRate Compute(IEnumerable<BreedingEvent> events)
     {
@@ -27,7 +30,7 @@ public static class PregnancyRateCalculator
         var pregnant = latest.Count(IsPregnant);
         var empty = latest.Count(e => e.Outcome == BreedingOutcome.Empty);
         var waiting = latest.Count(e => e.Outcome == BreedingOutcome.Open && !IsPregnant(e));
-        var scanned = pregnant + empty;
+        var scanned = latest.Count(IsScannedOutcome);
         decimal? rate = scanned == 0 ? null : Math.Round(100m * pregnant / scanned, 0);
         return new PregnancyRate(scanned, pregnant, waiting, rate);
     }

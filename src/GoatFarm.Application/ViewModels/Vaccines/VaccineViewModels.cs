@@ -46,6 +46,8 @@ public class VaccineDueRowViewModel
     public string ScopeDisplay { get; set; } = string.Empty;
     public IReadOnlyList<string> GoatTags { get; set; } = [];
     public int DueCount { get; set; }
+    /// <summary>A1 — herd goat missing any all-goats vaccine history.</summary>
+    public bool PriorityNewArrival { get; set; }
 }
 
 public class VaccineUpcomingRowViewModel
@@ -103,6 +105,7 @@ public class VaccinePageViewModel
 {
     public int VaccineCount { get; set; }
     public int DueNowCount { get; set; }
+    public int DueNowDoseCount { get; set; }
     public string DueNowNote { get; set; } = string.Empty;
     public int UpcomingCount { get; set; }
     public string UpcomingNote { get; set; } = string.Empty;

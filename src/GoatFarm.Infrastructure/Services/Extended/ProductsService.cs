@@ -678,6 +678,21 @@ public class ProductsService : IProductsService
                 goat.ArchivedDate = model.Date;
                 goat.UpdatedDate = DateTime.UtcNow;
                 await _context.SaveChangesAsync(cancellationToken);
+
+                var cost = model.AnimalCost > 0 ? model.AnimalCost : goat.PurchasePrice;
+                if (cost > 0)
+                {
+                    _context.Expenses.Add(new Expense
+                    {
+                        Type = FinanceExpenseRules.LivestockLossSlaughterType,
+                        Amount = cost,
+                        Date = model.Date,
+                        Comment = goat.Tag + " · slaughter → meat stock",
+                        SourceType = FinanceSourceTypes.Death,
+                        SourceId = goat.Id
+                    });
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
             }
         }
 
@@ -1186,6 +1201,35 @@ public class ProductsService : IProductsService
                 .Where(t => t.Reference == $"fin-expense:{expense.Id}")
                 .Select(t => t.Id)
                 .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        if (model.ShipmentType.Contains("milk", StringComparison.OrdinalIgnoreCase) &&
+            model.Unit.Equals("L", StringComparison.OrdinalIgnoreCase))
+        {
+            if (model.LinkedProductSaleId is > 0)
+            {
+                var sale = await _context.ProductSales.FirstOrDefaultAsync(s => s.Id == model.LinkedProductSaleId, cancellationToken)
+                    ?? throw new InvalidOperationException("Linked milk sale was not found.");
+                if (!FinanceIncomeRules.IsMilkProduct(sale.ProductName))
+                    throw new InvalidOperationException("Linked sale is not a milk sale.");
+                if (sale.Qty + 0.01m < model.Qty)
+                    throw new InvalidOperationException("Transport quantity cannot exceed the linked sale quantity.");
+            }
+            else if (!model.RecordAsFarmLoss)
+            {
+                throw new InvalidOperationException(
+                    "Milk transport must be linked to a Products sale or marked as farm loss (tank reduction).");
+            }
+            else
+            {
+                _context.MilkWastes.Add(new MilkWaste
+                {
+                    Date = model.Date,
+                    Liters = model.Qty,
+                    Notes = $"Transport {refNo} to {to}"
+                });
+                await _context.SaveChangesAsync(cancellationToken);
+            }
         }
 
         row.UpdatedDate = DateTime.UtcNow;

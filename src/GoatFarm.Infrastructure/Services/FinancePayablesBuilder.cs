@@ -60,13 +60,15 @@ internal static class FinancePayablesBuilder
     public static async Task<(IReadOnlyList<SupplierPayableRowViewModel> Rows, decimal TotalOpen, decimal LoansOpen)> BuildAsync(
         GoatFarmDbContext db,
         IReadOnlyList<(int EmployeeId, string Name, decimal Balance)> payrollOutstanding,
+        DateOnly? billsOnOrBefore = null,
         CancellationToken cancellationToken = default)
     {
         // Credit feed purchases already own a SupplierPayable (SourceType "feed_purchase"), so bills are the only source.
-        var billRows = await db.SupplierPayables.AsNoTracking()
-            .Where(p => p.Status != PayableStatus.Void && p.Amount > p.PaidAmount + 0.01m)
-            .OrderByDescending(p => p.Date)
-            .ToListAsync(cancellationToken);
+        var billQuery = db.SupplierPayables.AsNoTracking()
+            .Where(p => p.Status != PayableStatus.Void && p.Amount > p.PaidAmount + 0.01m);
+        if (billsOnOrBefore is { } cut)
+            billQuery = billQuery.Where(p => p.Date <= cut);
+        var billRows = await billQuery.OrderByDescending(p => p.Date).ToListAsync(cancellationToken);
 
         var rows = new List<SupplierPayableRowViewModel>();
 

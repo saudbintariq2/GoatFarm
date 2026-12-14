@@ -522,6 +522,8 @@ public class SaveProfitSharePartnerViewModel
     [Required] public string Name { get; set; } = "";
     public decimal SharePercent { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Set when saving the full partner setup so active shares must total 100%.</summary>
+    public bool ValidatePercentTotal { get; set; }
 }
 
 public class SettleOpenBalanceViewModel
@@ -704,6 +706,10 @@ public class SaveTransportShipmentViewModel
     public string? DispatchRef { get; set; }
     public string? Note { get; set; }
     public int? PaidFromAccountId { get; set; }
+    /// <summary>Products › Sales row when milk left the farm as a paid sale (F4).</summary>
+    public int? LinkedProductSaleId { get; set; }
+    /// <summary>When no sale is linked, milk transport must be marked as farm loss (tank reduction).</summary>
+    public bool RecordAsFarmLoss { get; set; }
 }
 
 public class BreedPerformanceGoatSaleRowViewModel

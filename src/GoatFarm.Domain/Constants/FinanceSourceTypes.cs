@@ -5,6 +5,8 @@ public static class FinanceSourceTypes
 {
     public const string GoatSale = "GoatSale";
     public const string GoatPurchase = "GoatPurchase";
+    public const string GoatPurchaseBatch = "GoatPurchaseBatch";
+    public const string GoatPurchaseBatchShare = "GoatPurchaseBatchShare";
     public const string Death = "Death";
     public const string SupplierBill = "SupplierBill";
     public const string Transport = "Transport";
@@ -21,9 +23,12 @@ public static class FinanceSourceTypes
     /// </summary>
     public static bool IsNonCashExpense(string? sourceType, string? type = null, string? comment = null)
     {
-        if (sourceType is SupplierBill or Death or FeedPurchasePl or FodderPl)
+        if (sourceType is SupplierBill or Death or FeedPurchasePl or FodderPl
+            or GoatPurchaseBatchShare)
             return true;
-        if (string.Equals(type, "Livestock loss – death", StringComparison.Ordinal))
+        if (string.Equals(type, "Livestock loss – death", StringComparison.Ordinal)
+            || string.Equals(type, "Livestock loss – slaughter", StringComparison.Ordinal)
+            || string.Equals(type, "Cost of goats sold", StringComparison.Ordinal))
             return true;
         if (comment is null) return false;
         return (comment.StartsWith("feed_purchase:", StringComparison.Ordinal)

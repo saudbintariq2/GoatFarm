@@ -1,0 +1,96 @@
+@model GoatFarm.Application.ViewModels.Finance.FinancePageViewModel
+@using GoatFarm.Application.Common
+@{
+    Layout = null;
+    var bs = Model.BalanceSheet;
+    var integ = Model.Integrity;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Partner pack · @Model.Month</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 24px; color: #1a2e1f; }
+        h1 { font-size: 1.4rem; margin: 0 0 4px; }
+        .sub { color: #4a5f52; margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; margin: 12px 0 24px; }
+        th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #dde5df; }
+        .num { text-align: right; }
+        section { page-break-inside: avoid; margin-bottom: 28px; }
+        .note { font-size: 0.9rem; color: #4a5f52; }
+        @@media print { .noprint { display: none; } }
+    </style>
+</head>
+<body>
+    <p class="noprint"><button type="button" onclick="window.print()">Print / Save as PDF</button></p>
+    <h1>Sandeel Farms — Partner pack</h1>
+    <p class="sub">Month @Model.Month · generated @DateTime.Now.ToString("yyyy-MM-dd HH:mm")</p>
+
+    <section>
+        <h2>Profit &amp; loss</h2>
+        <table>
+            @foreach (var line in Model.IncomeLines)
+            {
+                <tr><td>@line.Label</td><td class="num">@DisplayHelper.FormatRs(line.Amount)</td></tr>
+            }
+            <tr><td><b>Total income</b></td><td class="num"><b>@DisplayHelper.FormatRs(Model.DisplayIncome)</b></td></tr>
+            @foreach (var line in Model.ExpenseLines)
+            {
+                <tr><td>@line.Label</td><td class="num">@DisplayHelper.FormatRs(line.Amount)</td></tr>
+            }
+            <tr><td><b>Total costs</b></td><td class="num"><b>@DisplayHelper.FormatRs(Model.DisplayExpense)</b></td></tr>
+            <tr><td><b>@(Model.IsLoss ? "Loss" : "Profit")</b></td><td class="num"><b>@DisplayHelper.FormatRs(Math.Abs(Model.Profit))</b></td></tr>
+        </table>
+    </section>
+
+    <section>
+        <h2>Balance sheet</h2>
+        <p class="note">@(bs.IsBalanced ? "Balanced ✓" : $"Off by {DisplayHelper.FormatRs(bs.ImbalanceAmount)}") · Shed depreciation is not auto-calculated; capital lives at cost unless you capitalize a completed project under Projects.</p>
+        <table>
+            <tr><td>Cash &amp; bank</td><td class="num">@DisplayHelper.FormatRs(bs.CashAndBank)</td></tr>
+            <tr><td>Livestock</td><td class="num">@DisplayHelper.FormatRs(bs.LivestockValue)</td></tr>
+            <tr><td>Fixed assets</td><td class="num">@DisplayHelper.FormatRs(bs.FixedAssetsValue)</td></tr>
+            <tr><td>Projects in progress</td><td class="num">@DisplayHelper.FormatRs(bs.ProjectSpend)</td></tr>
+            <tr><td>Payables</td><td class="num">@DisplayHelper.FormatRs(bs.PayablesOpen)</td></tr>
+            <tr><td>Equity</td><td class="num">@DisplayHelper.FormatRs(bs.Equity)</td></tr>
+        </table>
+    </section>
+
+    @if (Model.CashFlow is not null)
+    {
+        <section>
+            <h2>Cash flow</h2>
+            <table>
+                <tr><td>Opening</td><td class="num">@DisplayHelper.FormatRs(Model.CashFlow.Opening)</td></tr>
+                <tr><td>Money in</td><td class="num">@DisplayHelper.FormatRs(Model.CashFlow.MoneyIn)</td></tr>
+                <tr><td>Money out</td><td class="num">@DisplayHelper.FormatRs(Model.CashFlow.MoneyOut)</td></tr>
+                <tr><td>Closing</td><td class="num">@DisplayHelper.FormatRs(Model.CashFlow.Closing)</td></tr>
+            </table>
+        </section>
+    }
+
+    <section>
+        <h2>Partner equity (@Model.Month)</h2>
+        <table>
+            <tr><th>Partner</th><th class="num">Share</th><th class="num">Funded</th><th class="num">Withdrawn</th><th class="num">Profit share</th><th class="num">Balance</th></tr>
+            @foreach (var row in Model.PartnerEquity)
+            {
+                <tr>
+                    <td>@row.Name</td>
+                    <td class="num">@row.SharePercent.ToString("0.##")%</td>
+                    <td class="num">@DisplayHelper.FormatRs(row.TotalFunded)</td>
+                    <td class="num">@DisplayHelper.FormatRs(row.TotalWithdrawn)</td>
+                    <td class="num">@DisplayHelper.FormatRs(row.ProfitThisMonth)</td>
+                    <td class="num">@DisplayHelper.FormatRs(row.Balance)</td>
+                </tr>
+            }
+        </table>
+    </section>
+
+    @if (integ.CriticalCount > 0)
+    {
+        <section><p class="note" style="color:#8a261c"><b>Integrity:</b> @integ.CriticalCount critical issue(s) — resolve before partners rely on these figures.</p></section>
+    }
+</body>
+</html>

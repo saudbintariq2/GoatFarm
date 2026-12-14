@@ -3600,7 +3600,9 @@
         transporter: document.getElementById('tp-transporter')?.value?.trim() || null,
         dispatchRef: document.getElementById('tp-ref')?.value?.trim() || null,
         note: document.getElementById('tp-note')?.value?.trim() || null,
-        paidFromAccountId: acct ? +acct : null
+        paidFromAccountId: acct ? +acct : null,
+        linkedProductSaleId: +document.getElementById('tp-sale-id')?.value || null,
+        recordAsFarmLoss: document.getElementById('tp-farm-loss')?.checked ?? /milk/i.test(type)
       });
       reload('transport');
     } catch (err) {

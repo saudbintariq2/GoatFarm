@@ -338,6 +338,13 @@ public class AssistantServiceTests
             Task.FromResult(new Application.ViewModels.Finance.FundLivestockResultViewModel());
         public Task<Application.ViewModels.Finance.PayrollPaymentResultViewModel> RecordPayrollPaymentAsync(Application.ViewModels.Finance.RecordPayrollPaymentViewModel model, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Application.ViewModels.Finance.PayrollPaymentResultViewModel());
+        public Task<Application.ViewModels.Finance.ExpenseViewModel> AddPartnerWithdrawalAsync(Application.ViewModels.Finance.CreatePartnerWithdrawalViewModel model, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetClosedFinanceMonthsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SaveMonthlyCashCountAsync(Application.ViewModels.Finance.SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<Application.ViewModels.Finance.MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Application.ViewModels.Finance.MonthlyCashCountViewModel());
     }
 
     private sealed class UnusedReports : IReportsService

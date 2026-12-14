@@ -50,6 +50,12 @@
 }
 
 <div class="dash-sandeel">
+    @if (!string.IsNullOrWhiteSpace(Model.IntegrityBanner))
+    {
+        <div class="note" style="margin:0 0 16px;border-color:#8a261c;background:var(--red-tint)">
+            <b>Books out of balance</b> — @Model.IntegrityBanner
+        </div>
+    }
     <div class="dash-kpi-row">
         <a class="dash-kpi" asp-controller="Goat" asp-action="Index">
             <span class="dash-kpi-icon dash-kpi-icon--goat" aria-hidden="true">🐐</span>

@@ -284,6 +284,11 @@ public static class FarmPermissionMap
             ["Finance.DeleteInvoice"] = (FarmTabs.Finance, FarmActions.Delete),
             ["Finance.DeletePayable"] = (FarmTabs.Finance, FarmActions.Delete),
             ["Finance.DeleteLedgerTransaction"] = (FarmTabs.Finance, FarmActions.Delete),
+            ["Finance.AddPartnerWithdrawal"] = (FarmTabs.Finance, FarmActions.Add),
+            ["Finance.CloseFinanceMonth"] = (FarmTabs.Finance, FarmActions.Edit),
+            ["Finance.ReopenFinanceMonth"] = (FarmTabs.Finance, FarmActions.Edit),
+            ["Finance.SaveMonthlyCashCount"] = (FarmTabs.Finance, FarmActions.Edit),
+            ["Finance.PartnerPack"] = (FarmTabs.Finance, FarmActions.View),
 
             ["Vaccine.Treatments"] = (FarmTabs.Vaccines, FarmActions.View),
             ["Vaccine.SaveTreatment"] = (FarmTabs.Vaccines, FarmActions.Add),

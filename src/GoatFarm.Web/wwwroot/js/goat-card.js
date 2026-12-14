@@ -355,8 +355,11 @@
     const g = profile.goat;
     cardState.id = profile.subjectGoatId;
     cardState.profile = profile;
+    const newArrival = g.newArrivalVaccinate
+      ? '<span class="chip chip-exp" style="margin-left:8px" title="Record PPR, CCPP, FMD and Deworming">New arrival – vaccinate</span>'
+      : '';
     document.getElementById('gmTitle').innerHTML = `<span>${esc(g.tag)}${g.name ? ' · ' + esc(g.name) : ''}
-      <span class="chip ${esc(g.statusCssClass)}" style="margin-left:8px">${esc(g.statusDisplay)}</span></span>`;
+      <span class="chip ${esc(g.statusCssClass)}" style="margin-left:8px">${esc(g.statusDisplay)}</span>${newArrival}</span>`;
     document.getElementById('gmBody').innerHTML = renderBody(profile);
     renderActions(profile);
     document.getElementById('gmBody').scrollTop = 0;

@@ -18,6 +18,7 @@ public class GoatService : IGoatService
     private readonly GoatFarmDbContext _context;
     private readonly Lazy<IFarmMetricsService> _farmMetrics;
     private readonly Lazy<ICashMovementService> _cashMovement;
+    private readonly Lazy<IBreedingService> _breeding;
     private IReadOnlyDictionary<int, DoeStageResult>? _herdStageCache;
     private Dictionary<GoatStatus, int>? _liveStatusCounts;
     private HerdBreedingContext? _herdBreedingCtx;
@@ -27,6 +28,7 @@ public class GoatService : IGoatService
         _context = context;
         _farmMetrics = new Lazy<IFarmMetricsService>(services.GetRequiredService<IFarmMetricsService>);
         _cashMovement = new Lazy<ICashMovementService>(services.GetRequiredService<ICashMovementService>);
+        _breeding = new Lazy<IBreedingService>(services.GetRequiredService<IBreedingService>);
         // Any save in this request may change a status or archive a goat.
         _context.SavedChanges += (_, _) =>
         {
@@ -48,6 +50,15 @@ public class GoatService : IGoatService
         pageSize = pageSize <= 0 ? DefaultPageSize : Math.Min(pageSize, MaxPageSize);
         search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         _herdStageCache = null;
+
+        try
+        {
+            await _breeding.Value.ApplyFlushingPlanAsync(cancellationToken);
+        }
+        catch
+        {
+            // herd list still loads if season settings are incomplete
+        }
 
         var query = ApplySearch(await ApplyFilterAsync(LiveGoatsQuery(), filter, cancellationToken), search);
         var totalItems = await query.CountAsync(cancellationToken);
@@ -85,11 +96,19 @@ public class GoatService : IGoatService
             .Where(g => g.Gender == GoatGender.Female && g.Status != GoatStatus.Kid)
             .ToList();
         var doeStages = await _farmMetrics.Value.DoeStagesForGoatsAsync(pageDoes, today, cancellationToken);
+        var vaccineDefs = await _context.Vaccines.AsNoTracking().ToListAsync(cancellationToken);
+        var vaccLog = await _context.VaccinationHistories.AsNoTracking().ToListAsync(cancellationToken);
+        var goatRows = MapGoatsWithWeights(goats, weights, breedingCtx, doeStages);
+        foreach (var vm in goatRows)
+        {
+            var g = goats.First(x => x.Id == vm.Id);
+            vm.NewArrivalVaccinate = VaccineDueHelper.MissingAnyAllGoatsVaccine(g, vaccineDefs, vaccLog);
+        }
 
         return new HerdPageViewModel
         {
             Stats = BuildStats(statusCounts, confirmedPregnant),
-            Goats = MapGoatsWithWeights(goats, weights, breedingCtx, doeStages),
+            Goats = goatRows,
             UnderTreatment = await LoadUnderTreatmentAsync(cancellationToken),
             Groups = groups,
             BirthBatches = batches,
@@ -106,7 +125,12 @@ public class GoatService : IGoatService
                 PageSize = pageSize,
                 TotalItems = totalItems
             },
-            NewGoat = new CreateGoatViewModel { EventDate = DateOnly.FromDateTime(DateTime.Today) }
+            NewGoat = new CreateGoatViewModel { EventDate = DateOnly.FromDateTime(DateTime.Today) },
+            OpeningVaccineNames = vaccineDefs
+                .Where(v => v.Scope == VaccineScope.All && v.RuleType == VaccineRuleType.Repeat)
+                .OrderBy(v => v.Name)
+                .Select(v => v.Name)
+                .ToList()
         };
     }
 
@@ -136,6 +160,11 @@ public class GoatService : IGoatService
             : new Dictionary<int, DoeStageResult>();
         stages.TryGetValue(goat.Id, out var stage);
         HerdBreedingEnricher.Apply(vm, goat, ctx, today, stage);
+        var vaccineDefs = await _context.Vaccines.AsNoTracking().ToListAsync(cancellationToken);
+        var vaccLog = await _context.VaccinationHistories.AsNoTracking()
+            .Where(h => h.GoatId == goat.Id)
+            .ToListAsync(cancellationToken);
+        vm.NewArrivalVaccinate = VaccineDueHelper.MissingAnyAllGoatsVaccine(goat, vaccineDefs, vaccLog);
         return vm;
     }
 
@@ -245,8 +274,10 @@ public class GoatService : IGoatService
         await _context.SaveChangesAsync(cancellationToken);
         if (model.Source == GoatSource.Born && model.CreateKiddingRecord && goat.DamId is not null)
             await LinkBornKidToKiddingRecordAsync(goat, cancellationToken);
-        if (model.Source == GoatSource.Bought && model.PurchasePrice > 0 && model.PaidFromAccountId is > 0)
-            await RecordPurchasePaymentAsync(goat, model, cancellationToken);
+        if (model.Source == GoatSource.Bought && model.PurchasePrice > 0)
+            await ApplyBoughtGoatAccountingAsync(goat, model, cancellationToken);
+        await SaveOpeningVaccinationsAsync(goat, model, cancellationToken);
+        await EnsureNewArrivalVaccinateTaskAsync(goat, cancellationToken);
         return MapGoat(goat);
     }
 
@@ -313,7 +344,12 @@ public class GoatService : IGoatService
         else
             goat.Status = model.Status;
         goat.Source = model.Source;
-        goat.PurchasePrice = model.Source == GoatSource.Born ? 0 : model.PurchasePrice;
+        goat.PurchasePrice = model.Source == GoatSource.Born
+            ? 0
+            : model.PurchasePrice + Math.Max(0, model.PurchaseExtraCost);
+        goat.PurchaseReceiptRef = string.IsNullOrWhiteSpace(model.PurchaseReceiptRef)
+            ? null
+            : model.PurchaseReceiptRef.Trim();
         goat.EventDate = model.EventDate;
         (goat.DateOfBirth, goat.DateOfBirthIsEstimated) = ValidateDateOfBirth(model);
         goat.Owner = string.IsNullOrWhiteSpace(model.Owner) ? null : model.Owner.Trim();
@@ -359,16 +395,182 @@ public class GoatService : IGoatService
         await _context.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task RecordPurchasePaymentAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
+    private async Task ApplyBoughtGoatAccountingAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
     {
-        var accountId = model.PaidFromAccountId!.Value;
+        var mode = await NormalizePurchasePaymentAsync(model, cancellationToken);
+        switch (mode)
+        {
+            case "batch_primary":
+                await RecordGoatBatchPrimaryAsync(goat, model, cancellationToken);
+                break;
+            case "batch_share":
+                await RecordGoatBatchShareAsync(goat, model, cancellationToken);
+                break;
+            case "farm_account":
+                await RecordGoatPurchaseCashAsync(goat, model, cancellationToken);
+                break;
+            case "partner":
+                await RecordGoatPartnerInKindAsync(goat, model, cancellationToken);
+                break;
+            case "credit":
+                await RecordGoatPurchaseOnCreditAsync(goat, model, cancellationToken);
+                break;
+            default:
+                throw new InvalidOperationException(
+                    "For a bought goat with a price, choose how it was paid: Farm Bank/Cash, partner contributed, bought on credit, or same receipt as earlier goats.");
+        }
+    }
+
+    private static string NormalizeBatchRef(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? "" : raw.Trim().ToLowerInvariant();
+
+    private async Task<string> NormalizePurchasePaymentAsync(CreateGoatViewModel model, CancellationToken cancellationToken)
+    {
+        var explicitMode = model.PurchasePayment?.Trim().ToLowerInvariant();
+        var batchRef = NormalizeBatchRef(model.PurchaseReceiptRef);
+
+        if (!string.IsNullOrEmpty(batchRef))
+        {
+            if (model.PurchaseBatchPaymentTotal > 0)
+                return "batch_primary";
+            if (explicitMode == "batch_share" || await BatchPaymentExistsAsync(batchRef, cancellationToken))
+                return "batch_share";
+        }
+
+        if (explicitMode is "farm_account" or "partner" or "credit")
+            return explicitMode;
+        if (explicitMode == "batch_share")
+            return "batch_share";
+
+        if (model.PaidFromAccountId is > 0)
+            return "farm_account";
+        return "";
+    }
+
+    private static string BatchExpensePrefix(string batchRef) => $"goat_batch:{batchRef}";
+
+    private Task<bool> BatchPaymentExistsAsync(string batchRef, CancellationToken cancellationToken) =>
+        _context.Expenses.AsNoTracking().AnyAsync(
+            e => e.SourceType == FinanceSourceTypes.GoatPurchaseBatch
+                 && e.Comment != null
+                 && e.Comment.StartsWith(BatchExpensePrefix(batchRef)),
+            cancellationToken);
+
+    private async Task<decimal> BatchAllocatedGoatCostAsync(string batchRef, int excludeGoatId, CancellationToken cancellationToken) =>
+        await _context.Goats.AsNoTracking()
+            .Where(g => g.Id != excludeGoatId
+                        && g.PurchaseReceiptRef != null
+                        && g.PurchaseReceiptRef.ToLower() == batchRef)
+            .SumAsync(g => (decimal?)g.PurchasePrice, cancellationToken) ?? 0;
+
+    private async Task<decimal> BatchPaymentTotalAsync(string batchRef, CancellationToken cancellationToken) =>
+        await _context.Expenses.AsNoTracking()
+            .Where(e => e.SourceType == FinanceSourceTypes.GoatPurchaseBatch
+                        && e.Comment != null
+                        && e.Comment.StartsWith(BatchExpensePrefix(batchRef)))
+            .Select(e => (decimal?)e.Amount)
+            .FirstOrDefaultAsync(cancellationToken) ?? 0;
+
+    private async Task RecordGoatBatchPrimaryAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
+    {
+        var batchRef = NormalizeBatchRef(model.PurchaseReceiptRef);
+        if (string.IsNullOrEmpty(batchRef))
+            throw new InvalidOperationException("Enter the receipt / invoice reference for this batch.");
+        if (await BatchPaymentExistsAsync(batchRef, cancellationToken))
+            throw new InvalidOperationException("This receipt already has a payment — add more goats with “Same receipt (no new payment)”.");
+        var payTotal = model.PurchaseBatchPaymentTotal > 0 ? model.PurchaseBatchPaymentTotal : goat.PurchasePrice;
+        if (payTotal < goat.PurchasePrice)
+            throw new InvalidOperationException("Batch payment total must be at least this goat's price.");
+
+        if (string.Equals(model.PurchasePayment, "credit", StringComparison.OrdinalIgnoreCase))
+        {
+            var supplier = model.PurchaseSupplierName?.Trim();
+            if (string.IsNullOrEmpty(supplier))
+                throw new InvalidOperationException("Enter the supplier for credit purchase.");
+            _context.SupplierPayables.Add(new SupplierPayable
+            {
+                SupplierName = supplier,
+                Date = model.EventDate,
+                Description = $"Goat batch · {batchRef}",
+                Amount = payTotal,
+                Status = PayableStatus.Open,
+                SourceType = FinanceSourceTypes.GoatPurchaseBatch,
+                SourceId = batchRef,
+                CreatedDate = DateTime.UtcNow,
+                UpdatedDate = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        if (model.PaidFromAccountId is not > 0)
+            throw new InvalidOperationException("Choose Farm Bank or Farm Cash for the batch payment.");
+        if (model.ConfirmOverdraft && string.IsNullOrWhiteSpace(model.OverdraftReason))
+            throw new InvalidOperationException("Enter a short reason when paying below zero.");
+
+        var expense = new Expense
+        {
+            Type = FinanceExpenseRules.GoatPurchaseType,
+            Amount = payTotal,
+            Date = model.EventDate,
+            Comment = $"{BatchExpensePrefix(batchRef)} · {goat.Tag}",
+            SourceType = FinanceSourceTypes.GoatPurchaseBatch
+        };
+        _context.Expenses.Add(expense);
+        await _context.SaveChangesAsync(cancellationToken);
+        await _cashMovement.Value.SyncAsync(
+            $"fin-expense:{expense.Id}",
+            model.EventDate,
+            payTotal,
+            model.PaidFromAccountId,
+            LedgerTransactionKind.Expense,
+            FinanceExpenseRules.GoatPurchaseType,
+            $"Goat batch {batchRef}",
+            cancellationToken,
+            model.ConfirmOverdraft);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task RecordGoatBatchShareAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
+    {
+        var batchRef = NormalizeBatchRef(model.PurchaseReceiptRef);
+        if (string.IsNullOrEmpty(batchRef))
+            throw new InvalidOperationException("Enter the same receipt reference as the first goat on this invoice.");
+        if (!await BatchPaymentExistsAsync(batchRef, cancellationToken))
+        {
+            var credit = await _context.SupplierPayables.AsNoTracking()
+                .AnyAsync(p => p.SourceType == FinanceSourceTypes.GoatPurchaseBatch && p.SourceId == batchRef, cancellationToken);
+            if (!credit)
+                throw new InvalidOperationException("No payment found for that receipt — record the first goat with the full batch payment.");
+        }
+
+        var allocated = await BatchAllocatedGoatCostAsync(batchRef, goat.Id, cancellationToken);
+        var cap = await BatchPaymentTotalAsync(batchRef, cancellationToken);
+        if (cap <= 0)
+        {
+            cap = await _context.SupplierPayables.AsNoTracking()
+                .Where(p => p.SourceType == FinanceSourceTypes.GoatPurchaseBatch && p.SourceId == batchRef)
+                .Select(p => (decimal?)p.Amount)
+                .FirstOrDefaultAsync(cancellationToken) ?? 0;
+        }
+
+        if (cap > 0 && allocated + goat.PurchasePrice > cap + 0.01m)
+            throw new InvalidOperationException(
+                $"Goats on receipt {model.PurchaseReceiptRef} would total Rs {allocated + goat.PurchasePrice:N0} but only Rs {cap:N0} was paid.");
+    }
+
+    private async Task RecordGoatPurchaseCashAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
+    {
+        if (model.PaidFromAccountId is not > 0)
+            throw new InvalidOperationException("Choose Farm Bank or Farm Cash for how this goat was paid.");
+        var accountId = model.PaidFromAccountId.Value;
         if (!await _context.MoneyAccounts.AsNoTracking().AnyAsync(a => a.Id == accountId, cancellationToken))
             throw new InvalidOperationException("Choose a valid cash or bank account for Paid from.");
 
         var expense = new Expense
         {
-            Type = "Goat purchase",
-            Amount = model.PurchasePrice,
+            Type = FinanceExpenseRules.GoatPurchaseType,
+            Amount = goat.PurchasePrice,
             Date = model.EventDate,
             Comment = goat.Tag,
             SourceType = FinanceSourceTypes.GoatPurchase,
@@ -377,15 +579,100 @@ public class GoatService : IGoatService
         _context.Expenses.Add(expense);
         await _context.SaveChangesAsync(cancellationToken);
 
-        _context.LedgerTransactions.Add(new LedgerTransaction
+        if (model.ConfirmOverdraft && string.IsNullOrWhiteSpace(model.OverdraftReason))
+            throw new InvalidOperationException("Enter a short reason when paying below zero.");
+        await _cashMovement.Value.SyncAsync(
+            $"fin-expense:{expense.Id}",
+            model.EventDate,
+            goat.PurchasePrice,
+            accountId,
+            LedgerTransactionKind.Expense,
+            FinanceExpenseRules.GoatPurchaseType,
+            $"Goat purchase · {goat.Tag}",
+            cancellationToken,
+            model.ConfirmOverdraft);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task RecordGoatPartnerInKindAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
+    {
+        var partner = model.PurchasePartnerName?.Trim();
+        if (string.IsNullOrEmpty(partner))
+            throw new InvalidOperationException("Choose which partner contributed this goat.");
+        _context.OwnerInvestments.Add(new OwnerInvestment
         {
+            Amount = goat.PurchasePrice,
             Date = model.EventDate,
-            Kind = LedgerTransactionKind.Expense,
-            AccountId = accountId,
-            Amount = model.PurchasePrice,
-            Category = expense.Type,
-            Reference = $"fin-expense:{expense.Id}",
-            Notes = $"Goat purchase · {goat.Tag}",
+            Note = $"{partner} · Livestock in kind · {goat.Tag}",
+            IsNonCash = true
+        });
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task RecordGoatPurchaseOnCreditAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
+    {
+        var supplier = model.PurchaseSupplierName?.Trim();
+        if (string.IsNullOrEmpty(supplier))
+            throw new InvalidOperationException("Enter the supplier name for a goat bought on credit.");
+        _context.SupplierPayables.Add(new SupplierPayable
+        {
+            SupplierName = supplier,
+            Date = model.EventDate,
+            Description = $"Goat purchase · {goat.Tag}",
+            Amount = goat.PurchasePrice,
+            Status = PayableStatus.Open,
+            SourceType = FinanceSourceTypes.GoatPurchase,
+            SourceId = goat.Id.ToString(),
+            CreatedDate = DateTime.UtcNow,
+            UpdatedDate = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task SaveOpeningVaccinationsAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
+    {
+        if (model.OpeningVaccinations is not { Count: > 0 })
+            return;
+        var vaccines = await _context.Vaccines.AsNoTracking().ToListAsync(cancellationToken);
+        foreach (var (name, date) in model.OpeningVaccinations)
+        {
+            var vaccine = vaccines.FirstOrDefault(v => string.Equals(v.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (vaccine is null) continue;
+            _context.VaccinationHistories.Add(new VaccinationHistory
+            {
+                GoatId = goat.Id,
+                VaccineId = vaccine.Id,
+                VaccinationDate = date,
+                IsOpeningRecord = true
+            });
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureNewArrivalVaccinateTaskAsync(Goat goat, CancellationToken cancellationToken)
+    {
+        var vaccines = await _context.Vaccines.AsNoTracking().ToListAsync(cancellationToken);
+        var log = await _context.VaccinationHistories.AsNoTracking()
+            .Where(h => h.GoatId == goat.Id)
+            .ToListAsync(cancellationToken);
+        if (!VaccineDueHelper.MissingAnyAllGoatsVaccine(goat, vaccines, log))
+            return;
+        var due = DateOnly.FromDateTime(DateTime.Today).AddDays(7);
+        var exists = await _context.FarmTasks.AnyAsync(
+            t => t.GoatId == goat.Id && t.Status == FarmTaskStatus.ToDo &&
+                 t.Title.StartsWith("Vaccinate", StringComparison.OrdinalIgnoreCase),
+            cancellationToken);
+        if (exists) return;
+        _context.FarmTasks.Add(new FarmTask
+        {
+            Title = $"Vaccinate + deworm new goat {goat.Tag}",
+            Notes = "New arrival — record PPR, CCPP, FMD and Deworming",
+            Type = FarmTaskType.Task,
+            Priority = FarmTaskPriority.High,
+            Status = FarmTaskStatus.ToDo,
+            DueDate = due,
+            GoatId = goat.Id,
             CreatedDate = DateTime.UtcNow,
             UpdatedDate = DateTime.UtcNow
         });
@@ -927,6 +1214,20 @@ public class GoatService : IGoatService
         goat.UpdatedDate = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
         income.SourceId = sale.Id;
+
+        if (goat.PurchasePrice > 0)
+        {
+            _context.Expenses.Add(new Expense
+            {
+                Type = FinanceExpenseRules.CostOfGoatsSoldType,
+                Amount = goat.PurchasePrice,
+                Date = model.Date,
+                Comment = goat.Tag + " · live sale",
+                SourceType = FinanceSourceTypes.GoatSale,
+                SourceId = sale.Id
+            });
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
 
         return new WeightDeathResultViewModel
@@ -1131,6 +1432,16 @@ public class GoatService : IGoatService
         var now = DateOnly.FromDateTime(DateTime.Today);
         if (filter == "all") return goats;
 
+        if (filter.StartsWith("new:", StringComparison.Ordinal))
+        {
+            var parts = filter.Split(':');
+            if (parts.Length >= 2 && int.TryParse(parts[1], out var days) && days > 0)
+            {
+                var since = now.AddDays(-days);
+                return goats.Where(g => g.EventDate >= since);
+            }
+        }
+
         if (filter.StartsWith("age:", StringComparison.Ordinal))
         {
             var parts = filter.Split(':');
@@ -1217,10 +1528,34 @@ public class GoatService : IGoatService
 
         if (filter.Equals("buildup", StringComparison.Ordinal))
         {
-            var buildStart = now.AddDays(HerdRules.BuildUpDays);
-            return goats.Where(g => g.NextCrossDate.HasValue && !g.MatedDate.HasValue &&
-                g.NextCrossDate.Value.AddDays(-HerdRules.BuildUpDays) <= now &&
-                g.NextCrossDate.Value > now);
+            var season = await LoadBreedingSeasonAsync(cancellationToken);
+            var flushingId = await _context.CustomFeedingGroups.AsNoTracking()
+                .Where(g => g.Name.ToLower() == FlushingFeedHelper.GroupName.ToLower())
+                .Select(g => (int?)g.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            var ids = new HashSet<int>();
+            if (flushingId is > 0)
+            {
+                foreach (var id in await goats.Where(g => g.CustomFeedingGroupId == flushingId)
+                             .Select(g => g.Id).ToListAsync(cancellationToken))
+                    ids.Add(id);
+            }
+
+            if (season is not null)
+            {
+                var secondName = FlushingFeedHelper.SecondBatchName;
+                var candidates = await goats
+                    .Where(g => !g.IsArchived && g.Gender == GoatGender.Female && g.Status != GoatStatus.Kid
+                        && g.BirthBatchName != null && g.BirthBatchName.ToLower() == secondName.ToLower())
+                    .ToListAsync(cancellationToken);
+                foreach (var g in candidates)
+                {
+                    if (ExtraFeedHelper.IsInSecondGroupBuildWindow(g, season, now))
+                        ids.Add(g.Id);
+                }
+            }
+
+            return ids.Count == 0 ? goats.Where(_ => false) : goats.Where(g => ids.Contains(g.Id));
         }
 
         if (filter.Equals("stopmilk", StringComparison.Ordinal))
@@ -1453,6 +1788,15 @@ public class GoatService : IGoatService
         }
     }
 
+    private async Task<BreedingSeasonSettings?> LoadBreedingSeasonAsync(CancellationToken cancellationToken)
+    {
+        var row = await _context.AppSettings.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Key == AppSettingKeys.BreedingSeason, cancellationToken);
+        if (row is null || string.IsNullOrWhiteSpace(row.Value))
+            return null;
+        return JsonSerializer.Deserialize<BreedingSeasonSettings>(row.Value);
+    }
+
     private async Task<IReadOnlyList<string>> GetBirthBatchesAsync(CancellationToken cancellationToken)
     {
         var fromGoats = await _context.Goats.Where(g => !g.IsArchived && g.BirthBatchName != null && g.BirthBatchName != "")
@@ -1583,6 +1927,7 @@ public class GoatService : IGoatService
 
         var checkChips = new List<HerdFilterChipViewModel>
         {
+            await Chip("new:21", "New arrivals (21d)", "var(--red)"),
             await Chip("untag", "Kids to tag", "var(--amber)"),
             await Chip("wean", "Ready to wean", "var(--amber)"),
             await Chip("ageup", "Kids over 1 year", "var(--red)"),

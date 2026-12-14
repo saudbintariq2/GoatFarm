@@ -17,7 +17,10 @@ public interface ICashMovementService
         LedgerTransactionKind kind,
         string category,
         string? notes,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool confirmOverdraft = false);
+
+    Task ValidateOutflowAsync(int accountId, decimal amount, bool confirmOverdraft, CancellationToken cancellationToken = default);
 
     Task RemoveAsync(string reference, CancellationToken cancellationToken = default);
 

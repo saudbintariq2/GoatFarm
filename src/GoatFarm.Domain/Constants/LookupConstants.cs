@@ -48,7 +48,7 @@ public static class LookupConstants
 
     public static readonly string[] FundingShareholders =
     [
-        "Shareholder 1", "Shareholder 2"
+        "Shazib", "Ishtiaq", "Ummar"
     ];
 
     /// <summary>Labels shown on the Add goat form (matches index_new.html HEALTH_STATES).</summary>

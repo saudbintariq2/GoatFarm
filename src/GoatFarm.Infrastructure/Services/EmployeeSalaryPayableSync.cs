@@ -118,6 +118,9 @@ internal static class EmployeeSalaryPayableSync
                 bill.SupplierName = e.Name;
                 bill.Date = month;
                 bill.Description = $"Salary {monthKey}";
+                // §4.1 — do not rewrite past months when today's salary changes.
+                if (bill.Id > 0 && month < priorMonthStart && bill.Amount > 0)
+                    due = bill.Amount;
                 bill.Amount = due;
                 bill.PaidAmount = Math.Min(due, paid + billPaid);
                 bill.Status = bill.PaidAmount >= due - 0.005m ? PayableStatus.Paid

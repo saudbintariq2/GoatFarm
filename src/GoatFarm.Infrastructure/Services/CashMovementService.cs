@@ -1,3 +1,4 @@
+using GoatFarm.Application.Common;
 using GoatFarm.Application.Interfaces;
 using GoatFarm.Domain.Constants;
 using GoatFarm.Domain.Entities;
@@ -21,7 +22,8 @@ public class CashMovementService : ICashMovementService
         LedgerTransactionKind kind,
         string category,
         string? notes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool confirmOverdraft = false)
     {
         var existing = await _context.LedgerTransactions
             .FirstOrDefaultAsync(t => t.Reference == reference, cancellationToken);
@@ -42,8 +44,18 @@ public class CashMovementService : ICashMovementService
                 ? existing.Amount
                 : 0;
             if (amount > balance + already)
-                throw new InvalidOperationException(
-                    $"Insufficient balance in {account.Name}. Available: {balance + already:N0}.");
+            {
+                if (confirmOverdraft)
+                {
+                    // allowed — caller logs OverdraftReason to audit
+                }
+                else
+                {
+                    throw new FarmAccountOverdraftException(
+                        account.Name,
+                        balance + already - amount);
+                }
+            }
         }
 
         if (existing is null)
@@ -64,6 +76,21 @@ public class CashMovementService : ICashMovementService
             account.OpeningBalanceLocked = true;
             account.UpdatedDate = DateTime.UtcNow;
         }
+    }
+
+    public async Task ValidateOutflowAsync(
+        int accountId,
+        decimal amount,
+        bool confirmOverdraft,
+        CancellationToken cancellationToken = default)
+    {
+        if (amount <= 0) return;
+        var account = await _context.MoneyAccounts.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == accountId && a.IsActive, cancellationToken)
+            ?? throw new InvalidOperationException("Selected Cash/Bank account was not found.");
+        var balance = await AccountBalanceAsync(account.Id, cancellationToken);
+        if (amount > balance && !confirmOverdraft)
+            throw new FarmAccountOverdraftException(account.Name, balance - amount);
     }
 
     public async Task RemoveAsync(string reference, CancellationToken cancellationToken = default)

@@ -37,4 +37,10 @@ public interface IFinanceService
     Task<FinanceIntegrityViewModel> RefreshBooksAsync(CancellationToken cancellationToken = default);
     Task<RelinkUnpostedMoneyResultViewModel> RelinkUnpostedMoneyAsync(RelinkUnpostedMoneyViewModel model, CancellationToken cancellationToken = default);
     Task<FundLivestockResultViewModel> FundLivestockAsOwnerContributionAsync(FundLivestockAsOwnerViewModel model, CancellationToken cancellationToken = default);
+    Task<ExpenseViewModel> AddPartnerWithdrawalAsync(CreatePartnerWithdrawalViewModel model, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> GetClosedFinanceMonthsAsync(CancellationToken cancellationToken = default);
+    Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default);
+    Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default);
+    Task SaveMonthlyCashCountAsync(SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default);
+    Task<MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default);
 }

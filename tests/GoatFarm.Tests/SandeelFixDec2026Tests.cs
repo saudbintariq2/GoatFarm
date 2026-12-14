@@ -1,4 +1,6 @@
 using GoatFarm.Application.Common;
+using GoatFarm.Application.ViewModels.Finance;
+using GoatFarm.Application.ViewModels.Goats;
 using GoatFarm.Domain.Constants;
 using GoatFarm.Domain.Entities;
 using GoatFarm.Domain.Enums;
@@ -182,4 +184,63 @@ public class SandeelFixDec2026Tests
     }
 
     private static DateOnly MonthStart(DateOnly d) => new(d.Year, d.Month, 1);
+
+    [Fact]
+    public async Task BoughtGoat_RequiresPaymentMethod_A3()
+    {
+        var db = TestDb.Create();
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var model = new CreateGoatViewModel
+        {
+            Tag = "T-A3",
+            Breed = "Tedda",
+            Gender = GoatGender.Female,
+            Status = GoatStatus.Dry,
+            Source = GoatSource.Bought,
+            PurchasePrice = 50_000,
+            EventDate = TestDb.Today
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => goats.CreateAsync(model));
+    }
+
+    [Fact]
+    public async Task BoughtGoat_FarmCash_PostsLedgerAndExcludesFromPnl()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Cash", Kind = MoneyAccountKind.Cash, IsActive = true, OpeningBalance = 100_000 });
+        await db.SaveChangesAsync();
+        var cash = await db.MoneyAccounts.SingleAsync();
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        await goats.CreateAsync(new CreateGoatViewModel
+        {
+            Tag = "T-CASH",
+            Breed = "Tedda",
+            Gender = GoatGender.Female,
+            Status = GoatStatus.Dry,
+            Source = GoatSource.Bought,
+            PurchasePrice = 50_000,
+            EventDate = TestDb.Today,
+            PurchasePayment = "farm_account",
+            PaidFromAccountId = cash.Id
+        });
+        var finance = new FinanceService(db, new FeedService(db, goats, new MilkService(db), TestFarmMetrics.Create(db, goats)), new MilkService(db), new VaccineService(db));
+        var month = $"{TestDb.Today.Year:0000}-{TestDb.Today.Month:00}";
+        var page = await finance.GetFinancePageAsync(month, new FinancePageLoadOptions(), CancellationToken.None);
+        Assert.Single(await db.LedgerTransactions.ToListAsync());
+        Assert.DoesNotContain(page.ExpenseLines, l => l.Label == FinanceExpenseRules.GoatPurchaseType);
+    }
+
+    [Fact]
+    public async Task TrendMonth_WithNoActivity_HasZeroSalaryAccrual_F1()
+    {
+        var db = TestDb.Create();
+        db.Employees.Add(new Employee { Name = "Worker", MonthlySalary = 30_000, StartDate = new DateOnly(2026, 11, 1) });
+        await db.SaveChangesAsync();
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var metrics = TestFarmMetrics.Create(db, goats);
+        var finance = new FinanceService(db, new FeedService(db, goats, new MilkService(db), metrics), new MilkService(db), new VaccineService(db));
+        var june = new DateOnly(2026, 6, 1);
+        var stmt = await finance.GetStatementAsync(june, june.AddMonths(1).AddDays(-1));
+        Assert.Equal(0, stmt.Expense);
+    }
 }

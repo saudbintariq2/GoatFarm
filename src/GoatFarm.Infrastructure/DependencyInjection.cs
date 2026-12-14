@@ -50,6 +50,7 @@ public static class DependencyInjection
         services.AddScoped<IMilkService, MilkService>();
         services.AddScoped<ICashMovementService, CashMovementService>();
         services.AddScoped<IFinanceService, FinanceService>();
+        services.AddScoped<FinanceMonthLockService>();
         services.AddScoped<IFarmCsvExportService, FarmCsvExportService>();
         services.AddScoped<IVaccineService, VaccineService>();
         services.AddScoped<IReminderService, ReminderService>();

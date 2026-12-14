@@ -564,6 +564,12 @@ const GoatRecords = (() => {
     }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      if (res.status === 409 && err.requiresOverdraftConfirmation && typeof fetchOptions.body === 'string') {
+        const reason = await showModal(err.error + '\n\nReason for paying below zero:', { prompt: true });
+        if (!reason?.trim()) throw new Error(err.error);
+        const body = { ...JSON.parse(fetchOptions.body), confirmOverdraft: true, overdraftReason: reason.trim() };
+        return api(url, { ...options, body: JSON.stringify(body) });
+      }
       if (res.status === 409 && err.requiresConfirmation && typeof fetchOptions.body === 'string') {
         if (await showConfirm(err.error + '\n\nSave anyway?')) {
           const body = {
@@ -669,6 +675,35 @@ const GoatRecords = (() => {
     if (filter && opts.filter) filter.value = opts.filter;
 
     let editingId = null;
+    const openingVaccineNames = opts.openingVaccines || [];
+
+    function ensureOpeningVaccGrid() {
+      const grid = document.getElementById('f-opening-vacc-grid');
+      if (!grid || grid.dataset.built === '1') return;
+      grid.dataset.built = '1';
+      const today = new Date().toISOString().slice(0, 10);
+      grid.innerHTML = openingVaccineNames.map(name =>
+        `<div class="field"><label>${esc(name)}</label>` +
+        `<input type="date" class="opening-vacc-date" data-vacc-name="${esc(name)}" max="${today}"></div>`
+      ).join('');
+    }
+
+    function applyOpeningVaccUi() {
+      const panel = document.getElementById('f-opening-vacc');
+      if (!panel) return;
+      ensureOpeningVaccGrid();
+      panel.hidden = !!(editingId || openingVaccineNames.length === 0);
+    }
+
+    function collectOpeningVaccinations() {
+      const map = {};
+      document.querySelectorAll('.opening-vacc-date').forEach(inp => {
+        const d = inp.value?.trim();
+        const name = inp.getAttribute('data-vacc-name');
+        if (d && name) map[name] = d;
+      });
+      return Object.keys(map).length ? map : null;
+    }
 
     function applySourcePriceState() {
       const p = document.getElementById('f-price');
@@ -680,11 +715,23 @@ const GoatRecords = (() => {
       }
       const dobWrap = document.getElementById('f-dob-wrap');
       const ageWrap = document.getElementById('f-age-wrap');
+      const payModeWrap = document.getElementById('f-paymode-wrap');
       const paidWrap = document.getElementById('f-paidfrom-wrap');
+      const partnerWrap = document.getElementById('f-paypartner-wrap');
+      const supplierWrap = document.getElementById('f-paysupplier-wrap');
+      const receiptWrap = document.getElementById('f-receipt-wrap');
+      const batchWrap = document.getElementById('f-batch-total-wrap');
       if (dobWrap) dobWrap.style.display = bought ? '' : 'none';
       if (ageWrap) ageWrap.style.display = bought ? '' : 'none';
-      if (paidWrap) paidWrap.style.display = bought ? '' : 'none';
+      if (payModeWrap) payModeWrap.style.display = bought ? '' : 'none';
+      const payMode = document.getElementById('f-paymode')?.value || '';
+      if (paidWrap) paidWrap.style.display = bought && payMode === 'farm_account' ? '' : 'none';
+      if (partnerWrap) partnerWrap.style.display = bought && payMode === 'partner' ? '' : 'none';
+      if (supplierWrap) supplierWrap.style.display = bought && (payMode === 'credit' || payMode === 'farm_account') ? '' : 'none';
+      if (receiptWrap) receiptWrap.style.display = bought && payMode !== 'partner' ? '' : 'none';
+      if (batchWrap) batchWrap.style.display = bought && payMode === 'farm_account' ? '' : 'none';
       applyPregnantIntakeUi();
+      applyOpeningVaccUi();
     }
 
     function applyPregnantIntakeUi() {
@@ -704,7 +751,7 @@ const GoatRecords = (() => {
         const data = await api('/Goat/SaleFormData');
         const accounts = data?.accounts || [];
         const cur = sel.value;
-        sel.innerHTML = '<option value="">— optional —</option>' +
+        sel.innerHTML = '<option value="">— select —</option>' +
           accounts.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
         if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
       } catch { /* optional */ }
@@ -770,6 +817,7 @@ const GoatRecords = (() => {
       document.getElementById('f-intake-mated').value = '';
       document.getElementById('f-intake-buck').value = '';
       document.getElementById('f-intake-kids').value = '2';
+      document.querySelectorAll('.opening-vacc-date').forEach(inp => { inp.value = ''; });
       document.getElementById('f-intake-scan').value = '';
       setHerdExtras({ owner: 'Farm', healthState: 'Healthy', sireTag: '', damTag: '' });
       applySourcePriceState();
@@ -1020,10 +1068,18 @@ const GoatRecords = (() => {
         status,
         source,
         purchasePrice: source === 'Born' ? 0 : (+document.getElementById('f-price').value || 0),
+        purchaseExtraCost: source === 'Born' ? 0 : (+document.getElementById('f-extra-cost')?.value || 0),
         eventDate: document.getElementById('f-date').value,
         dateOfBirth: dob.dateOfBirth,
         dateOfBirthIsEstimated: dob.dateOfBirthIsEstimated,
         paidFromAccountId: source !== 'Born' && paidFrom > 0 ? paidFrom : null,
+        purchasePayment: source !== 'Born' ? (document.getElementById('f-paymode')?.value || null) : null,
+        purchasePartnerName: document.getElementById('f-paypartner')?.value?.trim() || null,
+        purchaseSupplierName: document.getElementById('f-paysupplier')?.value?.trim() || null,
+        purchaseReceiptRef: document.getElementById('f-receipt')?.value?.trim() || null,
+        purchaseBatchPaymentTotal: +(document.getElementById('f-batch-total')?.value || 0),
+        confirmOverdraft: false,
+        overdraftReason: null,
         healthState: healthStateFromLabel(document.getElementById('f-health')?.value || 'Healthy'),
         owner: document.getElementById('f-owner')?.value || 'Farm',
         sireTag: (() => {
@@ -1038,10 +1094,15 @@ const GoatRecords = (() => {
         payload.intakeKidsCount = +(document.getElementById('f-intake-kids')?.value || 0) || null;
         payload.intakeUltrasoundDate = document.getElementById('f-intake-scan')?.value || null;
       }
+      if (!editingId) {
+        const opening = collectOpeningVaccinations();
+        if (opening) payload.openingVaccinations = opening;
+      }
       return payload;
     }
 
     document.getElementById('f-source')?.addEventListener('change', applySourcePriceState);
+    document.getElementById('f-paymode')?.addEventListener('change', applySourcePriceState);
     document.getElementById('f-status')?.addEventListener('change', applyPregnantIntakeUi);
     document.getElementById('f-gender')?.addEventListener('change', applyPregnantIntakeUi);
 

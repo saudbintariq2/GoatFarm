@@ -1083,6 +1083,7 @@ public class FeedService : IFeedService
         var lines = new List<string>();
 
         decimal underage = 0;
+        decimal lossAmount = 0;
 
 
 
@@ -1111,6 +1112,8 @@ public class FeedService : IFeedService
                 {
 
                     underage += -diff;
+                    var kgMissing = -diff;
+                    lossAmount += kgMissing * price.PricePerKg;
 
                     _context.FeedUsageRecords.Add(new FeedUsageRecord
 
@@ -1120,7 +1123,7 @@ public class FeedService : IFeedService
 
                         FeedType = feedType,
 
-                        Kg = -diff,
+                        Kg = kgMissing,
 
                         IsAutomatic = false,
 
@@ -1154,6 +1157,17 @@ public class FeedService : IFeedService
             settings.OpeningStockByFeed[feedType] = FeedStockHelper.InferOpeningKg(actual, purchased, used);
         }
         await SaveFeedSettingsDtoAsync(settings, cancellationToken);
+
+        if (lossAmount >= 1m)
+        {
+            _context.Expenses.Add(new Expense
+            {
+                Date = today,
+                Type = FinanceExpenseRules.FeedLossAdjustmentType,
+                Amount = Math.Round(lossAmount),
+                Comment = "Feed stock check · shortage posted to P&L"
+            });
+        }
 
         await _context.SaveChangesAsync(cancellationToken);
         await ClearShortageAlertsForStockedFeedsAsync(cancellationToken);
@@ -3254,11 +3268,14 @@ public class FeedService : IFeedService
             });
             account.OpeningBalanceLocked = true;
 
+            var spreadType = string.Equals(item.Id, "rent", StringComparison.OrdinalIgnoreCase)
+                ? "Land rent"
+                : "Green fodder";
             for (var i = 0; i < months; i++)
             {
                 _context.Expenses.Add(new Expense
                 {
-                    Type = "Green fodder",
+                    Type = spreadType,
                     Amount = parts[i],
                     Date = item.PaidDate.Value.AddMonths(i),
                     Comment = $"{cashRef}:pl:{i} · {item.Label} · {feedNote}",
@@ -3267,7 +3284,28 @@ public class FeedService : IFeedService
             }
         }
 
+        await SyncFodderRentRecurringAsync(dto, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>Keep Finance › Fixed costs in step with Feed › Land rent (display + accrual when not paid via fodder pool).</summary>
+    private async Task SyncFodderRentRecurringAsync(FodderPoolDto dto, CancellationToken cancellationToken)
+    {
+        var rent = dto.Items.FirstOrDefault(i => string.Equals(i.Id, "rent", StringComparison.OrdinalIgnoreCase));
+        if (rent is null || rent.Amount <= 0) return;
+
+        const string name = "Land rent (cultivated land)";
+        var row = await _context.RecurringCosts
+            .FirstOrDefaultAsync(r => r.Name == name || r.Name == "Land rent", cancellationToken);
+        if (row is null)
+        {
+            row = new RecurringCost { Name = name, CreatedDate = DateTime.UtcNow };
+            _context.RecurringCosts.Add(row);
+        }
+
+        row.Amount = rent.Amount;
+        row.Period = RecurringCostPeriod.Year;
+        row.UpdatedDate = DateTime.UtcNow;
     }
 
     private async Task ReversePurchaseMoneyAsync(int purchaseId, CancellationToken cancellationToken)

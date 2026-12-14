@@ -1,5 +1,7 @@
 using GoatFarm.Application.Common;
 using GoatFarm.Application.ViewModels.Finance;
+using GoatFarm.Domain.Constants;
+using GoatFarm.Domain.Entities;
 using GoatFarm.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -81,28 +83,53 @@ public partial class FinanceService
 
         var feedUsed = await _feedService.GetFeedUsedCostAsync(from, endExclusive, cancellationToken);
         AddExpense("Feed used", feedUsed);
-        var medicine = _feedService.CalculateFarmMedicineMonthly() * months;
+        var hasActivity = await MonthHasPostedActivityAsync(from, endExclusive, cancellationToken);
+        var medicine = hasActivity ? _feedService.CalculateFarmMedicineMonthly() * months : 0;
         AddExpense("Medicine (plan)", medicine);
         var vaccines = await _context.VaccinePurchases.AsNoTracking()
             .Where(v => v.Date >= from && v.Date < endExclusive)
             .SumAsync(v => (decimal?)v.Amount, cancellationToken) ?? 0;
         AddExpense("Vaccines bought", vaccines);
         var staff = await _context.Employees.AsNoTracking().ToListAsync(cancellationToken);
-        var salaries = endExclusive > from ? StaffSalaryAccrual.ForRange(staff, from, endExclusive.AddDays(-1)) : 0;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var currentMonthStart = new DateOnly(today.Year, today.Month, 1);
+        decimal salaries = 0;
+        if (hasActivity && endExclusive > from)
+        {
+            var salaryBills = await _context.SupplierPayables.AsNoTracking()
+                .Where(p => p.SourceType == FinanceSourceTypes.EmployeeSalary
+                            && p.Date >= from && p.Date < endExclusive
+                            && p.Status != PayableStatus.Void)
+                .SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0;
+            var isHistoricalMonth = from < currentMonthStart;
+            salaries = salaryBills > 0 || isHistoricalMonth
+                ? salaryBills
+                : StaffSalaryAccrual.ForRange(staff, from, endExclusive.AddDays(-1));
+        }
+
         AddExpense("Salaries", salaries);
         var recurringRows = await _context.RecurringCosts.AsNoTracking().ToListAsync(cancellationToken);
         decimal recurring = 0;
-        foreach (var r in recurringRows)
+        if (hasActivity)
         {
-            var amount = (r.Period == RecurringCostPeriod.Year ? r.Amount / 12m : r.Amount) * months;
-            recurring += amount;
-            AddExpense(r.Name, amount);
+            foreach (var r in recurringRows)
+            {
+                if (await RecurringDuplicatedByFodderPoolAsync(r, from, endExclusive, cancellationToken))
+                    continue;
+                var amount = (r.Period == RecurringCostPeriod.Year ? r.Amount / 12m : r.Amount) * months;
+                recurring += amount;
+                AddExpense(r.Name, amount);
+            }
         }
+
         var expenseRows = await _context.Expenses.AsNoTracking()
             .Where(e => e.Date >= from && e.Date < endExclusive)
             .Select(e => new { e.Type, e.Amount })
             .ToListAsync(cancellationToken);
-        var manual = expenseRows.Where(e => !FinanceExpenseRules.IsDuplicateVaccinePurchase(e.Type)).ToList();
+        var manual = expenseRows.Where(e =>
+            !FinanceExpenseRules.IsDuplicateVaccinePurchase(e.Type) &&
+            !FinanceExpenseRules.IsCapitalGoatPurchase(e.Type) &&
+            !FinanceExpenseRules.IsPartnerEquityMovement(e.Type)).ToList();
         foreach (var g in manual.GroupBy(e => e.Type))
             AddExpense(g.Key, g.Sum(x => x.Amount));
 
@@ -121,6 +148,50 @@ public partial class FinanceService
             Recurring = recurring,
             ManualExpense = manual.Sum(e => e.Amount)
         };
+    }
+
+    /// <summary>Months with no posted farm activity should not accrue roster salaries or plan medicine (Sandeel F1).</summary>
+    private async Task<bool> MonthHasPostedActivityAsync(DateOnly from, DateOnly endExclusive, CancellationToken cancellationToken)
+    {
+        if (await _context.Incomes.AsNoTracking().AnyAsync(i => i.Date >= from && i.Date < endExclusive, cancellationToken))
+            return true;
+        if (await _context.ProductSales.AsNoTracking().AnyAsync(s => s.Date >= from && s.Date < endExclusive, cancellationToken))
+            return true;
+        if (await _context.GoatSales.AsNoTracking().AnyAsync(s => s.Date >= from && s.Date < endExclusive, cancellationToken))
+            return true;
+        if (await _context.VaccinePurchases.AsNoTracking().AnyAsync(v => v.Date >= from && v.Date < endExclusive, cancellationToken))
+            return true;
+        if (await _context.FeedUsageRecords.AsNoTracking().AnyAsync(u => u.Date >= from && u.Date < endExclusive, cancellationToken))
+            return true;
+        if (await _context.FeedPurchases.AsNoTracking().AnyAsync(p => p.Date >= from && p.Date < endExclusive, cancellationToken))
+            return true;
+        if (await _context.SupplierPayables.AsNoTracking().AnyAsync(
+                p => p.Date >= from && p.Date < endExclusive && p.Status != PayableStatus.Void, cancellationToken))
+            return true;
+        if (await _context.LedgerTransactions.AsNoTracking().AnyAsync(t => t.Date >= from && t.Date < endExclusive, cancellationToken))
+            return true;
+        if (await _context.Expenses.AsNoTracking().AnyAsync(
+                e => e.Date >= from && e.Date < endExclusive && !FinanceExpenseRules.IsCapitalGoatPurchase(e.Type), cancellationToken))
+            return true;
+        if (await _context.OwnerInvestments.AsNoTracking().AnyAsync(o => o.Date >= from && o.Date < endExclusive, cancellationToken))
+            return true;
+        return false;
+    }
+
+    /// <summary>Land rent is accrued from fodder pool P&amp;L slices when paid on Feed — skip the mirror recurring row.</summary>
+    private Task<bool> RecurringDuplicatedByFodderPoolAsync(
+        RecurringCost recurring,
+        DateOnly from,
+        DateOnly endExclusive,
+        CancellationToken cancellationToken)
+    {
+        if (!recurring.Name.Contains("land rent", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(false);
+        return _context.Expenses.AsNoTracking().AnyAsync(
+            e => e.Date >= from && e.Date < endExclusive &&
+                 e.Comment != null &&
+                 e.Comment.StartsWith("fodder_pool:rent:", StringComparison.OrdinalIgnoreCase),
+            cancellationToken);
     }
 
     /// <summary>Whole calendar months count exactly; any other range is prorated by days.</summary>

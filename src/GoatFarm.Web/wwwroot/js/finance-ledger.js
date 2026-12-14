@@ -8,7 +8,8 @@
     location.href = url.pathname + url.search;
   };
 
-  const post = async (url, body, method = 'POST', confirmDuplicate = false) => {
+  const post = async (url, body, method = 'POST', flags = {}) => {
+    const confirmDuplicate = !!flags.confirmDuplicate;
     const payload = body && confirmDuplicate ? { ...body, confirmPossibleDuplicate: true } : body;
     const res = await fetch(url, {
       method,
@@ -18,12 +19,17 @@
     if (res.status === 202) { farmNotify('Submitted for approval.', 'success'); return null; }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      if (res.status === 409 && err.requiresOverdraftConfirmation && body && !flags.confirmOverdraft) {
+        const reason = prompt(err.error + '\n\nReason for paying below zero:');
+        if (!reason?.trim()) throw new Error(err.error);
+        return post(url, { ...body, confirmOverdraft: true, overdraftReason: reason.trim() }, method, { ...flags, confirmOverdraft: true });
+      }
       if (res.status === 409 && err.requiresConfirmation && body && !confirmDuplicate) {
         const ask = window.GoatRecords?.showConfirm;
         const ok = ask
           ? await ask(err.error + '\n\nSave anyway?')
           : confirm(err.error + '\n\nSave anyway?');
-        if (ok) return post(url, body, method, true);
+        if (ok) return post(url, body, method, { ...flags, confirmDuplicate: true });
         throw new Error(err.error);
       }
       throw new Error(err.error || 'Could not save that.');
@@ -332,17 +338,28 @@
   });
   document.getElementById('saveProfitPartners')?.addEventListener('click', async () => {
     const rows = [...document.querySelectorAll('#profitPartnerRows .profit-partner-row')];
+    const toSave = rows.map(row => ({
+      row,
+      name: row.querySelector('[data-pp-name]').value.trim(),
+      id: +row.dataset.partnerId || null,
+      active: row.dataset.removed !== '1' && row.querySelector('[data-pp-active]').checked,
+      share: +row.querySelector('[data-pp-share]').value || 0
+    })).filter(x => x.name || x.id);
+    const activeTotal = toSave.filter(x => x.active).reduce((s, x) => s + x.share, 0);
+    if (toSave.length && Math.abs(activeTotal - 100) > 0.01) {
+      farmNotify('Active partners must add up to exactly 100% (now ' + activeTotal.toFixed(2) + '%).');
+      return;
+    }
     try {
-      for (const row of rows) {
-        const name = row.querySelector('[data-pp-name]').value.trim();
-        const id = +row.dataset.partnerId || null;
-        if (!name && !id) continue;
-        if (!name) continue;
+      for (let i = 0; i < toSave.length; i++) {
+        const x = toSave[i];
+        if (!x.name) continue;
         await post('/Finance/SaveProfitPartner', {
-          id,
-          name,
-          sharePercent: +row.querySelector('[data-pp-share]').value || 0,
-          isActive: row.dataset.removed === '1' ? false : row.querySelector('[data-pp-active]').checked
+          id: x.id,
+          name: x.name,
+          sharePercent: x.share,
+          isActive: x.active,
+          validatePercentTotal: i === toSave.length - 1
         });
       }
       reload();
@@ -398,5 +415,58 @@
 
   document.getElementById('pay-month')?.addEventListener('change', e => {
     location.href = '/Finance?month=' + encodeURIComponent(e.target.value) + '&tab=salary';
+  });
+
+  document.getElementById('addPartnerWithdrawal')?.addEventListener('click', async () => {
+    const shareholder = document.getElementById('pw-partner')?.value?.trim();
+    const amount = +document.getElementById('pw-amt')?.value || 0;
+    const date = document.getElementById('pw-date')?.value;
+    const accountId = +document.getElementById('pw-account')?.value || 0;
+    const note = document.getElementById('pw-note')?.value?.trim() || '';
+    if (!shareholder || !amount || !date) { farmNotify('Enter partner, date and amount.'); return; }
+    if (!accountId) { farmNotify('Choose the Cash/Bank account the payment came from.'); return; }
+    try {
+      await post('/Finance/AddPartnerWithdrawal', { partner: shareholder, amount, date, accountId, note });
+      reload();
+    } catch (e) { farmNotify(e.message); }
+  });
+
+  document.getElementById('saveMonthlyCashCount')?.addEventListener('click', async () => {
+    const month = monthEl?.value;
+    if (!month) { farmNotify('Choose a month first.'); return; }
+    try {
+      await post('/Finance/SaveMonthlyCashCount', {
+        month,
+        farmCashCounted: +document.getElementById('cc-cash')?.value || 0,
+        bankStatementBalance: +document.getElementById('cc-bank')?.value || 0,
+        note: document.getElementById('cc-note')?.value?.trim() || ''
+      });
+      reload();
+    } catch (e) { farmNotify(e.message); }
+  });
+
+  document.getElementById('closeFinanceMonth')?.addEventListener('click', async () => {
+    const month = monthEl?.value || document.querySelector('[data-fin-month]')?.textContent?.trim();
+    const key = monthEl?.value;
+    if (!key) { farmNotify('Choose a month first.'); return; }
+    const ok = window.GoatRecords?.showConfirm
+      ? await window.GoatRecords.showConfirm('Close ' + key + '? No one can edit entries in this month until an admin re-opens it.')
+      : confirm('Close ' + key + '?');
+    if (!ok) return;
+    try {
+      await post('/Finance/CloseFinanceMonth', key);
+      reload();
+    } catch (e) { farmNotify(e.message); }
+  });
+
+  document.getElementById('reopenFinanceMonth')?.addEventListener('click', async () => {
+    const key = monthEl?.value;
+    if (!key) return;
+    const reason = prompt('Reason for re-opening ' + key + ':');
+    if (reason == null || !reason.trim()) { farmNotify('Enter a reason.'); return; }
+    try {
+      await post('/Finance/ReopenFinanceMonth', { month: key, reason: reason.trim() });
+      reload();
+    } catch (e) { farmNotify(e.message); }
   });
 })();

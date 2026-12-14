@@ -152,4 +152,5 @@ public class DashboardViewModel
     public IReadOnlyList<FinanceLineViewModel> MonthIncomeLines { get; set; } = [];
     public IReadOnlyList<FinanceLineViewModel> MonthExpenseLines { get; set; } = [];
     public int IntegrityCriticalCount { get; set; }
+    public string? IntegrityBanner { get; set; }
 }

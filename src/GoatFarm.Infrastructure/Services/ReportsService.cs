@@ -94,6 +94,8 @@ public class ReportsService : IReportsService
 
         var range = BuildRange(period, customFrom, customTo, expenses, incomes, feedBuys, vaccineBuys, milkSales, ownerInv);
         var feedMonth = _feedService.CalculateFarmFeedMonthly();
+        var (feedPerDay, feedGoatCount) = await _farmMetrics.FeedCostPerDayAsync(cancellationToken);
+        var feedPerGoatPerDay = feedGoatCount > 0 ? feedPerDay / feedGoatCount : (decimal?)null;
 
         var stmt = await _financeService.GetStatementAsync(range.From, range.To, cancellationToken);
         var incTot = stmt.Income;
@@ -217,18 +219,18 @@ public class ReportsService : IReportsService
         };
 
         var dashboard = BuildDashboard(totalGoats, confirmed, deathsP, feedStockKpi, feedPeriod, feedMonth, range, incTot, expTot,
-            vaccDueTotal, mortality, openHerd, concRate, scans, pregnant, kidsExpected, totalGoats, feedMonth,
+            vaccDueTotal, mortality, openHerd, concRate, scans, pregnant, kidsExpected, totalGoats, feedPerGoatPerDay,
             costPerL, vaccCost, medCost, trend, preRevenue);
 
         var herd = BuildHerdSection(goats, totalGoats, openHerd, births, bought, deathsP, goatSales, livestockValue, range);
-        var breeding = BuildBreedingSection(confirmed, waiting, emptyLogs, goats, emptyCount, concRate, scans, kidsExpected);
-        var growth = BuildGrowthSectionWithAdg(goats, weightRecords, totalGoats, feedMonth);
+        var breeding = BuildBreedingSection(confirmed, waiting, emptyLogs, goats, emptyCount, concRate, scans, pregnant, kidsExpected);
+        var growth = BuildGrowthSectionWithAdg(goats, weightRecords, totalGoats, feedPerGoatPerDay);
 
         var feedUsedCost = await _feedService.GetFeedUsedCostAsync(range.From, range.To.AddDays(1), cancellationToken);
         var feedSection = BuildFeedSection(feedPrices, feedBuys, feedUsage, feedStock, feedMonth, feedPeriod, expTot,
             costPerL, stockVal, range, feedUsedCost);
         var health = BuildHealthSection(vaccines, vaccLog, goats, vaccDueTotal, remindDays, range, vaccCost, medCost, totalGoats, deathsP);
-        var profitability = BuildProfitabilitySection(totalGoats, expTot, feedMonth, vaccCost, medCost, avgRate, costPerL,
+        var profitability = BuildProfitabilitySection(totalGoats, expTot, feedPerGoatPerDay, vaccCost, medCost, avgRate, costPerL,
             incTot, incomes, range, milkLp, milkLs, milkInc, milkProd, milkSales, days, milkingN);
         var inventory = BuildInventorySection(feedStock, feedPrices, stockVal, livestockValue, assetsValue, assets);
         var alerts = BuildAlerts(feedStock, vaccines, goats, vaccLog, confirmed, remindDays, reminders,
@@ -427,7 +429,7 @@ public class ReportsService : IReportsService
         IReadOnlyList<Goat> goats,
         IReadOnlyList<GoatWeightRecord> weightRecords,
         int totalGoats,
-        decimal feedMonth)
+        decimal? feedPerGoatPerDay)
     {
         var weightsByGoat = weightRecords.GroupBy(w => w.GoatId).ToDictionary(g => g.Key, g => g.OrderBy(w => w.Date).ToList());
         var rows = new List<(Goat Goat, GoatWeightRecord First, GoatWeightRecord Last, decimal? Adg, int N)>();
@@ -472,8 +474,8 @@ public class ReportsService : IReportsService
                 Kpi("Animals weighed", rows.Count.ToString(), $"of {totalGoats} in herd"),
                 Kpi("Average weight", avgW.HasValue ? $"{avgW:F1} kg" : "—", "latest reading"),
                 Kpi("Avg daily gain", avgAdg.HasValue ? $"{avgAdg * 1000:F0} g/day" : "—", "across weighed animals"),
-                Kpi("Cost per kg gain", avgAdg.HasValue && totalGoats > 0
-                    ? DisplayHelper.FormatRs((feedMonth / 30 / totalGoats) / avgAdg.Value) : "—", "feed cost ÷ daily gain"),
+                Kpi("Cost per kg gain", avgAdg.HasValue && feedPerGoatPerDay is > 0
+                    ? DisplayHelper.FormatRs(feedPerGoatPerDay.Value / avgAdg.Value) : "—", "feed cost ÷ daily gain"),
                 Kpi("Underperforming", withAdg.Count(x => avgAdg.HasValue && x.Adg < avgAdg * 0.7m).ToString(),
                     "below 70% of average gain", withAdg.Any(x => avgAdg.HasValue && x.Adg < avgAdg * 0.7m) ? "#8a261c" : null),
                 Kpi("Readings taken", rows.Sum(x => x.N).ToString(), "total weigh-ins")
@@ -489,8 +491,8 @@ public class ReportsService : IReportsService
     private ReportDashboardSectionViewModel BuildDashboard(
         int totalGoats, List<Goat> confirmed, List<DeathRecord> deathsP, string feedStockKpi,
         decimal feedPeriod, decimal feedMonth, ReportRange range, decimal incTot, decimal expTot, int vaccDueTotal,
-        double mortality, int openHerd, int? concRate, int scans, int confirmedCount, int kidsExpected,
-        int herdSize, decimal feedMonthly, decimal? costPerL, decimal vaccCost, decimal medCost,
+        double mortality, int openHerd, int? concRate, int scans, int pregnantCount, int kidsExpected,
+        int herdSize, decimal? feedPerGoatPerDay, decimal? costPerL, decimal vaccCost, decimal medCost,
         (List<ReportTrendRowViewModel> Rows, decimal TIn, decimal TOut, decimal TPut, decimal TNet) trend,
         bool preRevenue)
     {
@@ -512,10 +514,10 @@ public class ReportsService : IReportsService
         var ratios = new List<ReportKpiViewModel>
         {
             Kpi("Mortality %", mortality.ToString("F1") + "%", $"{deathsP.Count} of {openHerd}", mortality > 5 ? "#8a261c" : "var(--green-dark)"),
-            Kpi("Pregnancy %", concRate.HasValue ? concRate + "%" : "—", scans > 0 ? $"{confirmedCount} of {scans} scans" : "no scans",
+            Kpi("Pregnancy %", concRate.HasValue ? concRate + "%" : "—", scans > 0 ? $"{pregnantCount} of {scans} scans" : "no scans",
                 concRate is null ? null : concRate >= 70 ? "var(--green-dark)" : "#8a261c"),
-            Kpi("Kids per doe", confirmedCount > 0 ? (kidsExpected / (double)confirmedCount).ToString("F2") : "—", "from scans"),
-            Kpi("Feed cost/goat/day", herdSize > 0 ? DisplayHelper.FormatRs(feedMonthly / 30 / herdSize) : "—", "all groups"),
+            Kpi("Kids per doe", pregnantCount > 0 ? (kidsExpected / (double)pregnantCount).ToString("F2") : "—", "from scans"),
+            Kpi("Feed cost/goat/day", feedPerGoatPerDay is > 0 ? DisplayHelper.FormatRs(feedPerGoatPerDay.Value) : "—", "from feed plan"),
             Kpi("Feed cost/litre", costPerL.HasValue ? "Rs " + costPerL.Value.ToString("F1") : "—", "milk collected",
                 costPerL is > 60 ? "#8a261c" : null),
             Fin(Kpi("Health cost/goat", herdSize > 0 ? DisplayHelper.FormatRs((vaccCost + medCost) / herdSize) : "—", "vaccines + medicine"))
@@ -635,7 +637,7 @@ public class ReportsService : IReportsService
 
     private static ReportBreedingSectionViewModel BuildBreedingSection(
         List<Goat> confirmed, List<Goat> waiting, List<BreedingEmptyLog> emptyLogs,
-        IReadOnlyList<Goat> goats, int emptyCount, int? concRate, int scans, int kidsExpected)
+        IReadOnlyList<Goat> goats, int emptyCount, int? concRate, int scans, int pregnantCount, int kidsExpected)
     {
         var kpis = new List<ReportKpiViewModel>
         {
@@ -643,7 +645,7 @@ public class ReportsService : IReportsService
             Kpi("Awaiting scan", waiting.Count.ToString(), "unconfirmed"),
             Kpi("Confirmed pregnant", confirmed.Count.ToString(), $"{kidsExpected} kids expected", "var(--pink)"),
             Kpi("Empty scans", emptyCount.ToString(), "did not take", emptyCount > 0 ? "#8a261c" : null),
-            Kpi("Pregnancy %", concRate.HasValue ? concRate + "%" : "—", scans > 0 ? $"{confirmed.Count} of {scans}" : "—",
+            Kpi("Pregnancy %", concRate.HasValue ? concRate + "%" : "—", scans > 0 ? $"{pregnantCount} of {scans} scans" : "—",
                 concRate is null ? null : concRate >= 70 ? "var(--green-dark)" : "#8a261c"),
             Kpi("Kids per doe", confirmed.Count > 0 ? (kidsExpected / (double)confirmed.Count).ToString("F2") : "—", "average")
         };
@@ -857,7 +859,7 @@ public class ReportsService : IReportsService
     }
 
     private static ReportProfitabilitySectionViewModel BuildProfitabilitySection(
-        int totalGoats, decimal expTot, decimal feedMonth, decimal vaccCost, decimal medCost,
+        int totalGoats, decimal expTot, decimal? feedPerGoatPerDay, decimal vaccCost, decimal medCost,
         decimal avgRate, decimal? costPerL, decimal incTot, IReadOnlyList<Income> incomes,
         ReportRange range, decimal milkLp, decimal milkLs, decimal milkInc,
         IReadOnlyList<MilkProduction> milkProd, IReadOnlyList<MilkSale> milkSales, int days, int milkingN)
@@ -871,7 +873,7 @@ public class ReportsService : IReportsService
         var unit = new List<ReportKpiViewModel>
         {
             Kpi("Cost per goat", costPerGoat.HasValue ? DisplayHelper.FormatRs(costPerGoat.Value) : "—", "all costs ÷ herd, this period"),
-            Kpi("Feed cost/goat/day", totalGoats > 0 ? DisplayHelper.FormatRs(feedMonth / 30 / totalGoats) : "—"),
+            Kpi("Feed cost/goat/day", feedPerGoatPerDay is > 0 ? DisplayHelper.FormatRs(feedPerGoatPerDay.Value) : "—"),
             Kpi("Health cost/goat", totalGoats > 0 ? DisplayHelper.FormatRs((vaccCost + medCost) / totalGoats) : "—"),
             Kpi("Milk margin/litre", margin.HasValue ? "Rs " + margin.Value.ToString("F1") : "—", "sale price − feed cost",
                 margin is > 0 ? "var(--green-dark)" : margin is < 0 ? "#8a261c" : null),

@@ -42,7 +42,8 @@
             {
                 <div class="duerow">
                     <div style="min-width:150px"><div class="dn">@d.VaccineName</div>
-                        <span class="scopechip">@d.ScopeDisplay</span></div>
+                        <span class="scopechip">@d.ScopeDisplay</span>
+                        @if (d.PriorityNewArrival) { <span class="chip chip-exp" style="margin-left:6px">Priority · new arrival</span> }</div>
                     <div class="dtags">@foreach(var t in d.GoatTags){<span class="dtag">@t</span>}</div>
                     <button type="button" class="btn btn-green btn-sm" data-dovacc="@d.VaccineId">Mark @d.DueCount done today</button>
                 </div>

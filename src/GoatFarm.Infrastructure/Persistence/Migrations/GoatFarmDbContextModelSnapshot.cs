@@ -1252,6 +1252,9 @@ namespace GoatFarm.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<string>("PurchaseReceiptRef")
+                        .HasColumnType("text");
+
                     b.Property<int?>("SireId")
                         .HasColumnType("integer");
 

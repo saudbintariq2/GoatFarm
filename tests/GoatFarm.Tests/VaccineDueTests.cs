@@ -91,6 +91,31 @@ public class VaccineDueTests
     }
 
     [Fact]
+    public void Repeat_AllGoats_NoHistory_AdultDueToday()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var doe = new Goat
+        {
+            Tag = "D-101",
+            Status = GoatStatus.Dry,
+            Gender = GoatGender.Female,
+            EventDate = today.AddDays(-400),
+            DateOfBirth = today.AddDays(-400)
+        };
+        var ppr = new Vaccine
+        {
+            Name = "PPR",
+            Scope = VaccineScope.All,
+            RuleType = VaccineRuleType.Repeat,
+            Months = 12,
+            MinAgeDays = 120
+        };
+        var next = VaccineDueHelper.NextDue(doe, ppr, [], DaysUntil);
+        Assert.NotNull(next);
+        Assert.True(next!.Value.Days <= 0);
+    }
+
+    [Fact]
     public async Task GetDueCounts_ExcludesYoungKidsFromRepeatVaccines()
     {
         var db = TestDb.Create();

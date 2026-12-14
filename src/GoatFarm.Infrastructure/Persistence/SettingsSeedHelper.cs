@@ -39,6 +39,14 @@ public static class SettingsSeedHelper
             rolePermissionsSetting.UpdatedDate = DateTime.UtcNow;
         }
 
+        if (!await context.ProfitSharePartners.AnyAsync(cancellationToken))
+        {
+            context.ProfitSharePartners.AddRange(
+                new ProfitSharePartner { Name = "Shazib", SharePercent = 40, IsActive = true },
+                new ProfitSharePartner { Name = "Ishtiaq", SharePercent = 40, IsActive = true },
+                new ProfitSharePartner { Name = "Ummar", SharePercent = 20, IsActive = true });
+        }
+
         await context.SaveChangesAsync(cancellationToken);
     }
 

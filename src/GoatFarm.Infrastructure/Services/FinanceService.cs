@@ -1,6 +1,7 @@
 using GoatFarm.Application.Common;
 using GoatFarm.Application.Interfaces;
 using GoatFarm.Application.ViewModels.Finance;
+using GoatFarm.Domain.Constants;
 using GoatFarm.Domain.Entities;
 using GoatFarm.Domain.Enums;
 using GoatFarm.Infrastructure.Persistence;
@@ -147,6 +148,8 @@ public partial class FinanceService : IFinanceService
             DisplayExpense = expTot
         };
         await EnrichAccountingAsync(page, monthStart, monthEnd, options.IncludeTabRegisters, cancellationToken);
+        page.PartnerEquity = await BuildPartnerEquityAsync(page.Profit, cancellationToken);
+        page.ClosedFinanceMonths = await GetClosedFinanceMonthsAsync(cancellationToken);
         if (options.IncludeTabRegisters || options.IncludeIntegrityAndBalance)
             page.CashFlow = await BuildCashFlowAsync(monthStart, monthEnd, cancellationToken);
         if (options.IncludeIntegrityAndBalance)
@@ -154,6 +157,7 @@ public partial class FinanceService : IFinanceService
             page.Integrity = await GetIntegrityCheckAsync(cancellationToken);
             page.BalanceSheet = await BuildBalanceSheetAsync(page, cancellationToken);
             page.MonthlyClosing = await BuildMonthlyClosingRowsAsync(month, cancellationToken);
+            page.MonthlyCashCount = await BuildMonthlyCashCountAsync(month, cancellationToken);
         }
         else
         {
@@ -219,6 +223,7 @@ public partial class FinanceService : IFinanceService
 
     public async Task<IncomeViewModel> AddIncomeAsync(CreateIncomeViewModel model, CancellationToken cancellationToken = default)
     {
+        await MonthLocks.EnsureEditableAsync(model.Date, cancellationToken);
         EnsureMoneyAccount(model.AccountId);
         var entity = new Income
         {
@@ -236,6 +241,7 @@ public partial class FinanceService : IFinanceService
 
     public async Task<ExpenseViewModel> AddExpenseAsync(CreateExpenseViewModel model, CancellationToken cancellationToken = default)
     {
+        await MonthLocks.EnsureEditableAsync(model.Date, cancellationToken);
         if (FinanceExpenseRules.IsDuplicateVaccinePurchase(model.Type))
             throw new InvalidOperationException("Vaccine costs belong on the Health page — not as a manual Vaccines expense.");
         EnsureMoneyAccount(model.AccountId);
@@ -248,7 +254,8 @@ public partial class FinanceService : IFinanceService
         };
         _context.Expenses.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
-        await SyncCashMovementAsync($"fin-expense:{entity.Id}", entity.Date, entity.Amount, model.AccountId, LedgerTransactionKind.Expense, "Linked expense", entity.Type, cancellationToken);
+        EnsureOverdraftReason(model.ConfirmOverdraft, model.OverdraftReason);
+        await SyncCashMovementAsync($"fin-expense:{entity.Id}", entity.Date, entity.Amount, model.AccountId, LedgerTransactionKind.Expense, "Linked expense", entity.Type, cancellationToken, model.ConfirmOverdraft);
         await _context.SaveChangesAsync(cancellationToken);
         return new ExpenseViewModel { Id = entity.Id, Type = entity.Type, Amount = entity.Amount, Date = entity.Date, Comment = entity.Comment, AccountId = model.AccountId };
     }
@@ -266,6 +273,8 @@ public partial class FinanceService : IFinanceService
 
     public async Task<OwnerInvestmentViewModel> AddOwnerInvestmentAsync(CreateOwnerInvestmentViewModel model, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(model.Shareholder))
+            throw new InvalidOperationException("Choose which partner put this money in.");
         EnsureMoneyAccount(model.AccountId);
         var entity = new OwnerInvestment
         {
@@ -275,7 +284,8 @@ public partial class FinanceService : IFinanceService
         };
         _context.OwnerInvestments.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
-        await SyncCashMovementAsync($"fin-funding:{entity.Id}", entity.Date, entity.Amount, model.AccountId, LedgerTransactionKind.Income, "Shareholder funding", entity.Note, cancellationToken);
+        EnsureOverdraftReason(model.ConfirmOverdraft, model.OverdraftReason);
+        await SyncCashMovementAsync($"fin-funding:{entity.Id}", entity.Date, entity.Amount, model.AccountId, LedgerTransactionKind.Income, "Shareholder funding", entity.Note, cancellationToken, model.ConfirmOverdraft);
         await _context.SaveChangesAsync(cancellationToken);
         return new OwnerInvestmentViewModel { Id = entity.Id, Note = entity.Note, Amount = entity.Amount, Date = entity.Date, AccountId = model.AccountId };
     }
@@ -296,6 +306,8 @@ public partial class FinanceService : IFinanceService
     {
         var entity = await _context.Incomes.FindAsync([id], cancellationToken);
         if (entity is null) return null;
+        await MonthLocks.EnsureEditableAsync(entity.Date, cancellationToken);
+        await MonthLocks.EnsureEditableAsync(model.Date, cancellationToken);
         EnsureMoneyAccount(model.AccountId);
         entity.Type = model.Type;
         entity.Amount = model.Amount;
@@ -310,6 +322,8 @@ public partial class FinanceService : IFinanceService
     {
         var entity = await _context.Expenses.FindAsync([id], cancellationToken);
         if (entity is null) return null;
+        await MonthLocks.EnsureEditableAsync(entity.Date, cancellationToken);
+        await MonthLocks.EnsureEditableAsync(model.Date, cancellationToken);
         if (FinanceExpenseRules.IsFodderPoolManaged(entity.Comment))
             throw new InvalidOperationException(FinanceExpenseRules.FodderPoolEditBlockedMessage);
         EnsureMoneyAccount(model.AccountId);
@@ -317,7 +331,8 @@ public partial class FinanceService : IFinanceService
         entity.Amount = model.Amount;
         entity.Date = model.Date;
         entity.Comment = string.IsNullOrWhiteSpace(model.Comment) ? null : model.Comment.Trim();
-        await SyncCashMovementAsync($"fin-expense:{entity.Id}", entity.Date, entity.Amount, model.AccountId, LedgerTransactionKind.Expense, "Linked expense", entity.Type, cancellationToken);
+        EnsureOverdraftReason(model.ConfirmOverdraft, model.OverdraftReason);
+        await SyncCashMovementAsync($"fin-expense:{entity.Id}", entity.Date, entity.Amount, model.AccountId, LedgerTransactionKind.Expense, "Linked expense", entity.Type, cancellationToken, model.ConfirmOverdraft);
         await _context.SaveChangesAsync(cancellationToken);
         return new ExpenseViewModel { Id = entity.Id, Type = entity.Type, Amount = entity.Amount, Date = entity.Date, Comment = entity.Comment, AccountId = model.AccountId };
     }
@@ -370,6 +385,7 @@ public partial class FinanceService : IFinanceService
     {
         var entity = await _context.Incomes.FindAsync([id], cancellationToken);
         if (entity is null) return false;
+        await MonthLocks.EnsureEditableAsync(entity.Date, cancellationToken);
         await RemoveLinkedCashAsync($"fin-income:{id}", cancellationToken);
         _context.Incomes.Remove(entity);
         await _context.SaveChangesAsync(cancellationToken);
@@ -380,6 +396,7 @@ public partial class FinanceService : IFinanceService
     {
         var entity = await _context.Expenses.FindAsync([id], cancellationToken);
         if (entity is null) return false;
+        await MonthLocks.EnsureEditableAsync(entity.Date, cancellationToken);
         if (FinanceExpenseRules.IsFodderPoolManaged(entity.Comment))
             throw new InvalidOperationException(FinanceExpenseRules.FodderPoolEditBlockedMessage);
         await RemoveLinkedCashAsync($"fin-expense:{id}", cancellationToken);
@@ -559,9 +576,16 @@ public partial class FinanceService : IFinanceService
     private Task RemoveLinkedCashAsync(string reference, CancellationToken cancellationToken) =>
         _cashMovement.RemoveAsync(reference, cancellationToken);
 
+    private static void EnsureOverdraftReason(bool confirm, string? reason)
+    {
+        if (confirm && string.IsNullOrWhiteSpace(reason))
+            throw new InvalidOperationException("Enter a short reason when paying below zero.");
+    }
+
     private Task SyncCashMovementAsync(string reference, DateOnly date, decimal amount, int? accountId,
-        LedgerTransactionKind kind, string category, string? notes, CancellationToken cancellationToken) =>
-        _cashMovement.SyncAsync(reference, date, amount, accountId, kind, category, notes, cancellationToken);
+        LedgerTransactionKind kind, string category, string? notes, CancellationToken cancellationToken,
+        bool confirmOverdraft = false) =>
+        _cashMovement.SyncAsync(reference, date, amount, accountId, kind, category, notes, cancellationToken, confirmOverdraft);
 
     private async Task EnrichAccountingAsync(FinancePageViewModel page, DateOnly monthStart, DateOnly monthEnd, bool includeTabRegisters, CancellationToken cancellationToken)
     {
@@ -706,6 +730,103 @@ public partial class FinanceService : IFinanceService
             Amount = a.Cost,
             CashPaid = CapexPaid("fixed_asset:", a.Id)
         }).ToList();
+        var batchRefsWithCash = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var goatBatchPay = await _context.Expenses.AsNoTracking()
+            .Where(e => e.SourceType == FinanceSourceTypes.GoatPurchaseBatch
+                        && e.Date >= monthStart && e.Date < monthEnd)
+            .ToListAsync(cancellationToken);
+        foreach (var gp in goatBatchPay)
+        {
+            if (gp.Comment != null && gp.Comment.StartsWith("goat_batch:", StringComparison.OrdinalIgnoreCase))
+            {
+                var key = gp.Comment["goat_batch:".Length..].Split('·', ' ')[0].Trim().ToLowerInvariant();
+                if (key.Length > 0) batchRefsWithCash.Add(key);
+            }
+            capex.Add(new CapexRowViewModel
+            {
+                DateDisplay = gp.Date.ToString("yyyy-MM-dd"),
+                Name = gp.Comment ?? "Goat batch",
+                Type = "Livestock",
+                Supplier = "Herd",
+                Amount = gp.Amount,
+                CashPaid = CapexPaid("fin-expense:", gp.Id)
+            });
+        }
+
+        var goatSingles = await _context.Expenses.AsNoTracking()
+            .Where(e => e.SourceType == FinanceSourceTypes.GoatPurchase
+                        && e.Date >= monthStart && e.Date < monthEnd)
+            .ToListAsync(cancellationToken);
+
+        var goatsBought = await _context.Goats.AsNoTracking()
+            .Where(g => !g.IsArchived && g.Source == GoatSource.Bought && g.PurchasePrice > 0
+                && g.EventDate >= monthStart && g.EventDate < monthEnd)
+            .OrderByDescending(g => g.EventDate)
+            .ToListAsync(cancellationToken);
+        foreach (var g in goatsBought)
+        {
+            var refKey = g.PurchaseReceiptRef?.ToLowerInvariant() ?? "";
+            var onBatch = refKey.Length > 0 && batchRefsWithCash.Contains(refKey);
+            if (onBatch)
+            {
+                capex.Add(new CapexRowViewModel
+                {
+                    DateDisplay = g.EventDate.ToString("yyyy-MM-dd"),
+                    Name = g.Tag,
+                    Type = "Livestock",
+                    Supplier = g.PurchaseReceiptRef ?? "Herd",
+                    Amount = g.PurchasePrice,
+                    CashPaid = 0
+                });
+                continue;
+            }
+
+            var cashPaid = goatSingles.FirstOrDefault(e => e.SourceId == g.Id) is { } exp
+                ? CapexPaid("fin-expense:", exp.Id)
+                : 0;
+            capex.Add(new CapexRowViewModel
+            {
+                DateDisplay = g.EventDate.ToString("yyyy-MM-dd"),
+                Name = g.Tag,
+                Type = "Livestock",
+                Supplier = "Herd",
+                Amount = g.PurchasePrice,
+                CashPaid = cashPaid
+            });
+        }
+
+        foreach (var gp in goatSingles)
+        {
+            if (gp.SourceId is > 0 && goatsBought.Any(g => g.Id == gp.SourceId))
+                continue;
+            capex.Add(new CapexRowViewModel
+            {
+                DateDisplay = gp.Date.ToString("yyyy-MM-dd"),
+                Name = string.IsNullOrWhiteSpace(gp.Comment) ? "Goat purchase" : gp.Comment,
+                Type = "Livestock",
+                Supplier = "Herd",
+                Amount = gp.Amount,
+                CashPaid = CapexPaid("fin-expense:", gp.Id)
+            });
+        }
+
+        var inKindGoats = await _context.OwnerInvestments.AsNoTracking()
+            .Where(o => o.IsNonCash && o.Amount > 0 && o.Date >= monthStart && o.Date < monthEnd
+                        && o.Note != null && o.Note.Contains("Livestock in kind", StringComparison.Ordinal))
+            .ToListAsync(cancellationToken);
+        foreach (var o in inKindGoats)
+        {
+            capex.Add(new CapexRowViewModel
+            {
+                DateDisplay = o.Date.ToString("yyyy-MM-dd"),
+                Name = o.Note ?? "Livestock in kind",
+                Type = "Livestock",
+                Supplier = "Partner",
+                Amount = o.Amount,
+                CashPaid = 0
+            });
+        }
+
         page.Capex = capex.Concat(assetCapex).OrderByDescending(x => x.DateDisplay).ToList();
         page.ProjectSpend = await _context.ProjectExpenditures.AsNoTracking().SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0;
         page.FixedAssetRegisterValue = await _context.FixedAssetRegisters.AsNoTracking().SumAsync(a => (decimal?)a.Cost, cancellationToken) ?? 0;

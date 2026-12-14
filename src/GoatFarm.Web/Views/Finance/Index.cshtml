@@ -36,11 +36,15 @@
     var capFunding = Model.FundingHistory.Where(o => !o.Note.Contains("Monthly top-up", StringComparison.Ordinal)).Sum(o => o.Amount);
     var monthNumber = range.Start.Month;
     var yearNumber = range.Start.Year;
-    var spent = Model.ExpenseLines.ToDictionary(x => x.Label, x => x.Amount, StringComparer.OrdinalIgnoreCase);
+    var spent = Model.ExpenseLines
+        .GroupBy(x => FinanceBudgetCategories.Normalize(x.Label), StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
+    if (Model.FeedUsedMonthly > 0)
+        spent["Feed used"] = Model.FeedUsedMonthly;
     var budgetLines = ledger.Budget.Where(b => b.Year == yearNumber && b.Month == monthNumber).ToList();
-    var budgetCats = Model.ExpenseLines.Select(x => x.Label)
-        .Concat(budgetLines.Select(b => b.Category))
-        .Concat(["Feed bought", "Salaries", "Fixed & recurring", "Vaccines & medicine"])
+    var budgetCats = Model.ExpenseLines.Select(x => FinanceBudgetCategories.Normalize(x.Label))
+        .Concat(budgetLines.Select(b => FinanceBudgetCategories.Normalize(b.Category)))
+        .Concat(["Feed used", "Feed bought", "Salaries", "Fixed & recurring", "Vaccines & medicine"])
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToList();
     var loans = ledger.PayablesList.Where(p => p.Description.StartsWith("Loan", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -111,6 +115,14 @@
 </div>
 
 <div class="finview" id="fin-overview" style="@Pane("overview")">
+@if (!bs.IsBalanced || integ.CriticalCount > 0)
+{
+    <div class="note" style="margin:0 0 16px;border-color:#8a261c;background:var(--red-tint)">
+        <b>Books need attention</b> —
+        @(bs.IsBalanced ? "" : $"Balance sheet off by {DisplayHelper.FormatRs(bs.ImbalanceAmount)}. ")
+        @(integ.CriticalCount > 0 ? $"{integ.CriticalCount} critical integrity issue(s)." : "")
+    </div>
+}
 <div class="panel" id="fin-control-center" style="margin-bottom:16px">
     <div class="panel-head">
         <h2>Accounting control center</h2>
@@ -121,7 +133,7 @@
             <div class="stat"><div class="k-body"><div class="num">@DisplayHelper.FormatRs(cashNow)</div><div class="lbl">Cash &amp; bank now</div></div></div>
             <div class="stat"><div class="k-body"><div class="num">@DisplayHelper.FormatRs(bs.Equity)</div><div class="lbl">Equity (funding + profit)</div></div></div>
             <div class="stat"><div class="k-body"><div class="num" style="color:@(integ.CriticalCount > 0 ? "#8a261c" : "var(--green-dark)")">@integ.CriticalCount</div><div class="lbl">Critical issues</div></div></div>
-            <div class="stat"><div class="k-body"><div class="num">@(bs.IsBalanced ? "✓" : "⚠")</div><div class="lbl">@(bs.IsBalanced ? "Balance sheet OK" : "Out of balance")</div></div></div>
+            <div class="stat"><div class="k-body"><div class="num" style="color:@(integ.CriticalCount == 0 && bs.IsBalanced ? "var(--green-dark)" : "#8a261c")">@(integ.CriticalCount == 0 && bs.IsBalanced ? "✓" : "⚠")</div><div class="lbl">@(integ.CriticalCount == 0 && bs.IsBalanced ? "Balanced ✓" : "Out of balance")</div></div></div>
         </div>
         @if (integ.CriticalCount > 0 || integ.WarningCount > 0)
         {
@@ -236,7 +248,6 @@
                 <td class="num-cell" style="font-weight:700;color:@(left < 0 ? "#8a261c" : "var(--green-dark)")">@(left < 0 ? "– " : "")@DisplayHelper.FormatRs(Math.Abs(left))</td></tr>
         }
         </tbody></table>
-        <div class="rule" style="margin-top:10px"><span class="breed">Salaries, medicine and fixed costs are counted at <b>today's</b> rates, so earlier months are an estimate.</span></div>
     </div>
 </div>
 </div>
@@ -282,7 +293,8 @@
     <div class="panel-body">
         <table class="tbl"><thead><tr><th>Cost</th><th class="hide-sm">Date</th><th>Paid from</th><th class="num-cell">Amount</th></tr></thead>
         <tbody id="expenseRows">
-            <tr><td><span class="chip chip-exp">Feed bought</span><div class="name">@Model.FeedBoughtKg.ToString("N1") kg · auto from Feed · matches Reports</div></td><td class="hide-sm"><span class="breed">this month</span></td><td></td><td class="num-cell">@DisplayHelper.FormatRs(Model.FeedBoughtMonthly)</td></tr>
+            <tr><td><span class="chip chip-exp">Feed used</span><div class="name">P&amp;L cost · auto from Feed usage</div></td><td class="hide-sm"><span class="breed">this month</span></td><td></td><td class="num-cell">@DisplayHelper.FormatRs(Model.FeedUsedMonthly)</td></tr>
+            <tr><td><span class="chip chip-warn">Stock bought</span><div class="name">@Model.FeedBoughtKg.ToString("N1") kg feed bought · asset, not P&amp;L</div></td><td class="hide-sm"><span class="breed">this month</span></td><td></td><td class="num-cell">@DisplayHelper.FormatRs(Model.FeedBoughtMonthly)</td></tr>
             <tr><td><span class="chip chip-exp">Medicine (plan)</span><div class="name">from feed plan estimate</div></td><td class="hide-sm"><span class="breed">every month</span></td><td></td><td class="num-cell">@DisplayHelper.FormatRs(Model.MedicineMonthly)</td></tr>
             <tr><td><span class="chip chip-exp">Staff salaries</span><div class="name">@Model.Employees.Count staff · from roster</div></td><td class="hide-sm"><span class="breed">every month</span></td><td></td><td class="num-cell" id="expStaffSal">@DisplayHelper.FormatRs(Model.StaffSalaryMonthly)</td></tr>
             <tr><td><span class="chip chip-exp">Recurring costs</span><div class="name">rent and fixed costs</div></td><td class="hide-sm"><span class="breed">every month</span></td><td></td><td class="num-cell">@DisplayHelper.FormatRs(Model.RecurringMonthly)</td></tr>
@@ -456,7 +468,7 @@
     <tr><td style="font-weight:800">Total costs</td><td class="num-cell" style="font-weight:800;color:#8a261c">@DisplayHelper.FormatRs(expense)</td></tr>
     <tr style="background:@(profit < 0 ? "var(--red-tint)" : "var(--green-tint)")"><td style="font-weight:800">@(profit < 0 ? "LOSS" : "PROFIT") for the period</td><td class="num-cell" style="font-weight:800;color:@(profit < 0 ? "#8a261c" : "var(--green-dark)")">@(profit < 0 ? "– " : "")@DisplayHelper.FormatRs(Math.Abs(profit))</td></tr>
 </tbody></table>
-<div class="rule" style="margin-top:12px"><span class="breed">Working statement from your records. Owner funding is left out — it is money you put in, not money the farm earned. Salaries and fixed costs use today's rates.</span></div>
+<div class="rule" style="margin-top:12px"><span class="breed">Working statement from your records. Owner funding is left out — it is money you put in, not money the farm earned. Each month uses posted entries and current roster rates only when that month has activity.</span></div>
 </div></div>
 </div>
 
@@ -546,7 +558,7 @@
 @{ decimal tb = 0, ts = 0; }
 @foreach (var cat in budgetCats)
 {
-    var b = budgetLines.FirstOrDefault(x => string.Equals(x.Category, cat, StringComparison.OrdinalIgnoreCase));
+    var b = budgetLines.FirstOrDefault(x => string.Equals(FinanceBudgetCategories.Normalize(x.Category), cat, StringComparison.OrdinalIgnoreCase));
     var planned = b?.PlannedAmount ?? 0;
     spent.TryGetValue(cat, out var sp);
     tb += planned; ts += sp;
@@ -714,6 +726,25 @@
         <td class="num-cell hide-sm">@DisplayHelper.FormatRs(row.PayablesOpen)</td></tr>
 }
 </tbody></table>
+@{
+    var cc = Model.MonthlyCashCount;
+}
+<div class="add-grid" style="margin-top:14px;grid-template-columns:1fr 1fr 1.2fr auto">
+    <div class="field"><label>Farm Cash counted (Rs)</label><input type="number" id="cc-cash" min="0" value="@cc.FarmCashCounted.ToString("0", CultureInfo.InvariantCulture)"></div>
+    <div class="field"><label>Bank statement balance (Rs)</label><input type="number" id="cc-bank" min="0" value="@cc.BankStatementBalance.ToString("0", CultureInfo.InvariantCulture)"></div>
+    <div class="field"><label>Note</label><input id="cc-note" value="@cc.Note" placeholder="optional"></div>
+    <div class="field" style="align-self:end"><button type="button" class="btn btn-sm" id="saveMonthlyCashCount">Save cash count</button></div>
+</div>
+<div class="note" style="margin:8px 0 0">Books: Cash @DisplayHelper.FormatRs(cc.CashBookBalance)@(Math.Abs(cc.CashVariance) > 1 ? $" · variance {DisplayHelper.FormatRs(cc.CashVariance)}" : "") · Bank @DisplayHelper.FormatRs(cc.BankBookBalance)@(Math.Abs(cc.BankVariance) > 1 ? $" · variance {DisplayHelper.FormatRs(cc.BankVariance)}" : "")</div>
+<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <span class="breed">Month @(Model.ClosedFinanceMonths.Contains(Model.Month) ? "closed — edits blocked" : "open")</span>
+    <a class="btn btn-sm" href="@Url.Action("PartnerPack", "Finance", new { month = Model.Month })" target="_blank" rel="noopener">Partner pack (PDF)</a>
+    <button type="button" class="btn btn-sm btn-green" id="closeFinanceMonth">Close @Model.Month</button>
+    @if (Model.ClosedFinanceMonths.Contains(Model.Month))
+    {
+        <button type="button" class="btn btn-sm btn-ghost" id="reopenFinanceMonth">Re-open month (admin)</button>
+    }
+</div>
 </div></div>
 }
 <div class="panel">
@@ -814,6 +845,29 @@
     <tr><td><b>@p.Name</b></td><td class="num-cell">@p.SharePercent.ToString("0.##")%</td><td class="num-cell">@DisplayHelper.FormatRs(alloc)</td></tr>
 }
 </tbody></table>
+</div></div>
+<div class="panel" style="margin-top:14px">
+<div class="panel-head"><h3>Partner equity (A2)</h3><span class="sub">funding · profit share · withdrawals</span></div>
+<div class="panel-body">
+<table class="tbl"><thead><tr><th>Partner</th><th class="num-cell">Share</th><th class="num-cell">Total funded</th><th class="num-cell">Withdrawn</th><th class="num-cell">Profit (@Model.Month)</th><th class="num-cell">Balance</th></tr></thead>
+<tbody>
+@foreach (var row in Model.PartnerEquity)
+{
+    <tr><td><b>@row.Name</b></td><td class="num-cell">@row.SharePercent.ToString("0.##")%</td>
+        <td class="num-cell">@DisplayHelper.FormatRs(row.TotalFunded)</td>
+        <td class="num-cell">@DisplayHelper.FormatRs(row.TotalWithdrawn)</td>
+        <td class="num-cell">@DisplayHelper.FormatRs(row.ProfitThisMonth)</td>
+        <td class="num-cell" style="font-weight:700">@DisplayHelper.FormatRs(row.Balance)</td></tr>
+}
+</tbody></table>
+<div class="add-grid" style="margin-top:12px;grid-template-columns:1.1fr 1fr 1.4fr 1fr auto">
+    <div class="field"><label>Partner</label><select id="pw-partner">@foreach (var name in shareholders) { <option>@name</option> }</select></div>
+    <div class="field"><label>Date</label><input type="date" id="pw-date" value="@today"></div>
+    <div class="field"><label>Note</label><input id="pw-note" placeholder="optional"></div>
+    <div class="field"><label>Amount (Rs)</label><input type="number" id="pw-amt" min="0"></div>
+    <div class="field"><label>Paid from <span style="color:#8a261c">*</span></label><select id="pw-account"><option value="">—</option>@foreach (var a in ledger.Accounts.Where(a => a.IsActive)) { <option value="@a.Id">@a.Name</option> }</select></div>
+</div>
+<button type="button" class="btn btn-green btn-sm" id="addPartnerWithdrawal" style="margin-top:8px">Record partner withdrawal</button>
 </div></div>
 </div></div>
 </div>

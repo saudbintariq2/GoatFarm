@@ -20,6 +20,8 @@ public class Goat : BaseEntity
     public GoatStatus Status { get; set; }
     public GoatSource Source { get; set; }
     public decimal PurchasePrice { get; set; }
+    /// <summary>§1.4 — shared receipt when several goats were one payment.</summary>
+    public string? PurchaseReceiptRef { get; set; }
     public DateOnly EventDate { get; set; }
     /// <summary>Optional, bought goats only. Born goats use EventDate as the birth date.</summary>
     public DateOnly? DateOfBirth { get; set; }

@@ -138,7 +138,7 @@ public class StatisticsService : IStatisticsService
             .Where(i => i.Status == InvoiceStatus.Open || i.Status == InvoiceStatus.Partial)
             .SumAsync(i => i.Amount - i.PaidAmount, cancellationToken);
         var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, MonthHelper.CurrentMonthKey(), cancellationToken);
-        var (_, payables, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, cancellationToken);
+        var (_, payables, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, null, cancellationToken);
         var pendingApprovals = await _context.ApprovalRequests.CountAsync(a => a.Status == ApprovalStatus.Pending, cancellationToken);
         var topAlerts = BuildTopAlerts(integrity, feedStock, vaccine.DueNowCount, receivables, payables, pendingApprovals);
         var storedAlerts = (await FarmAlertStore.LoadAsync(_context, cancellationToken))
@@ -147,7 +147,7 @@ public class StatisticsService : IStatisticsService
             .ToList();
         topAlerts.InsertRange(0, storedAlerts);
 
-        var productStockValue = await ComputeProductStockValueAsync(cancellationToken);
+        var productStockValue = await ComputeProductStockValueAsync(milk.LitersLeft, cancellationToken);
 
         var activities = await BuildRecentActivitiesAsync(today, cancellationToken);
 
@@ -187,7 +187,7 @@ public class StatisticsService : IStatisticsService
             BreedingExpectingCount = breeding.ExpectingCount,
             BreedingNextDueText = breeding.NextDueText,
             BreedingUpcoming = breeding.ExpectingRows.Take(5).ToList(),
-            FeedCostMonthly = _feedService.CalculateFarmFeedMonthly(),
+            FeedCostMonthly = finance.TotalExpense,
             FeedStock = feedStock,
             FeedStockLowCount = stockLow,
             LitersProduced = milk.LitersProduced,
@@ -219,7 +219,9 @@ public class StatisticsService : IStatisticsService
             VaccinesDueSoon = vaccDueSoon,
             VaccinationDueSubtext = vaccDueNow == 0 && vaccDueSoon == 0
                 ? "All up to date"
-                : $"{vaccDueNow} due now · {vaccDueSoon} next 7 days",
+                : string.IsNullOrWhiteSpace(vaccine.DueNowNote) || vaccine.DueNowNote == "all up to date"
+                    ? $"{vaccDueNow} due now · {vaccDueSoon} next 7 days"
+                    : vaccine.DueNowNote,
             RecentActivities = activities,
             RecentSales = recentSales,
             RecentExpenses = recentExpenses,
@@ -233,7 +235,10 @@ public class StatisticsService : IStatisticsService
             TopAlerts = topAlerts,
             MonthIncomeLines = finance.IncomeLines,
             MonthExpenseLines = finance.ExpenseLines,
-            IntegrityCriticalCount = integrity.CriticalCount
+            IntegrityCriticalCount = integrity.CriticalCount,
+            IntegrityBanner = integrity.CriticalCount > 0
+                ? integrity.Issues.FirstOrDefault(i => i.Severity == "critical")?.Message
+                : null
         };
     }
 
@@ -244,6 +249,22 @@ public class StatisticsService : IStatisticsService
         CancellationToken cancellationToken)
     {
         var items = new List<DashboardTodayItemViewModel>();
+
+        var goats = await _context.Goats.AsNoTracking().Where(g => !g.IsArchived).ToListAsync(cancellationToken);
+        var vaccines = await _context.Vaccines.AsNoTracking().ToListAsync(cancellationToken);
+        var log = await _context.VaccinationHistories.AsNoTracking().ToListAsync(cancellationToken);
+        foreach (var g in goats.Where(g => VaccineDueHelper.MissingAnyAllGoatsVaccine(g, vaccines, log))
+                     .OrderByDescending(g => g.EventDate).Take(4))
+        {
+            items.Add(new DashboardTodayItemViewModel
+            {
+                Icon = "💉",
+                Text = $"{g.Tag} — New arrival · vaccinate",
+                Subtext = g.EventDate.ToString("d MMM"),
+                Href = $"/Goat?q={Uri.EscapeDataString(g.Tag)}",
+                Tone = "#8a261c"
+            });
+        }
 
         foreach (var job in nowJobs.Take(4))
         {
@@ -374,7 +395,7 @@ public class StatisticsService : IStatisticsService
         return alerts.Take(8).ToList();
     }
 
-    private async Task<decimal> ComputeProductStockValueAsync(CancellationToken cancellationToken)
+    private async Task<decimal> ComputeProductStockValueAsync(decimal rawMilkLitersInTank, CancellationToken cancellationToken)
     {
         var catalog = await _context.ProductCatalogItems.AsNoTracking().ToListAsync(cancellationToken);
         var moves = await _context.StockMovements.AsNoTracking().OrderBy(m => m.Date).ToListAsync(cancellationToken);
@@ -405,6 +426,25 @@ public class StatisticsService : IStatisticsService
             if (q <= 0) continue;
             total += q * prices.GetValueOrDefault(pid, 0);
         }
+
+        if (rawMilkLitersInTank > 0)
+        {
+            var milkProduct = catalog.FirstOrDefault(c =>
+                c.Sku == "MILK-RAW" || (c.Name != null && c.Name.Contains("Raw milk", StringComparison.OrdinalIgnoreCase)));
+            var price = milkProduct?.DefaultPrice ?? 0;
+            if (price <= 0)
+            {
+                var recentSale = await _context.ProductSales.AsNoTracking()
+                    .Where(s => s.ProductName != null && s.ProductName.Contains("milk", StringComparison.OrdinalIgnoreCase) && s.Qty > 0)
+                    .OrderByDescending(s => s.Date)
+                    .Select(s => s.Amount / s.Qty)
+                    .FirstOrDefaultAsync(cancellationToken);
+                price = recentSale;
+            }
+
+            total += rawMilkLitersInTank * price;
+        }
+
         return total;
     }
 

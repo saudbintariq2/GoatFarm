@@ -18,7 +18,8 @@
         filter = herdFilter,
         search = Model.Search ?? "",
         page = Model.Pagination.Page,
-        ownerSeed = ownerOptions.Where(o => !o.Equals("Farm", StringComparison.OrdinalIgnoreCase)).ToList()
+        ownerSeed = ownerOptions.Where(o => !o.Equals("Farm", StringComparison.OrdinalIgnoreCase)).ToList(),
+        openingVaccines = Model.OpeningVaccineNames
     });
 }
 
@@ -73,8 +74,25 @@
                 <select id="f-health"></select></div>
             <div class="field"><label for="f-source">Source</label><select id="f-source"><option value="Bought">Bought</option><option value="Born">Born on farm</option></select></div>
             <div class="field"><label for="f-price">Price (Rs)</label><input type="number" id="f-price" min="0" placeholder="0"></div>
-            <div class="field" id="f-paidfrom-wrap"><label for="f-paidfrom">Paid from</label>
-                <select id="f-paidfrom"><option value="">— optional —</option></select></div>
+            <div class="field" id="f-extra-cost-wrap"><label for="f-extra-cost">Transport / commission (Rs)</label><input type="number" id="f-extra-cost" min="0" placeholder="0" title="Added to livestock capital, not monthly expense"></div>
+            <div class="field" id="f-paymode-wrap" style="grid-column:1/-1"><label for="f-paymode">How was it paid? <span style="color:#8a261c">*</span></label>
+                <select id="f-paymode">
+                    <option value="">— choose —</option>
+                    <option value="farm_account">Paid from Farm Bank / Farm Cash</option>
+                    <option value="partner">Partner contributed the goat</option>
+                    <option value="credit">Bought on credit (supplier)</option>
+                    <option value="batch_share">Same receipt — no new payment</option>
+                </select></div>
+            <div class="field" id="f-receipt-wrap"><label for="f-receipt">Receipt / invoice ref</label>
+                <input id="f-receipt" placeholder="For batch buys on one payment"></div>
+            <div class="field" id="f-batch-total-wrap"><label for="f-batch-total">Batch payment total (Rs)</label>
+                <input type="number" id="f-batch-total" min="0" placeholder="First goat on receipt only"></div>
+            <div class="field" id="f-paidfrom-wrap"><label for="f-paidfrom">Paid from account</label>
+                <select id="f-paidfrom"><option value="">— select —</option></select></div>
+            <div class="field" id="f-paypartner-wrap" style="display:none"><label for="f-paypartner">Partner</label>
+                <select id="f-paypartner"><option value="">— choose —</option><option>Shazib</option><option>Ishtiaq</option><option>Ummar</option></select></div>
+            <div class="field" id="f-paysupplier-wrap" style="display:none"><label for="f-paysupplier">Supplier</label>
+                <input id="f-paysupplier" placeholder="seller / dealer name"></div>
             <div class="field field-dob" id="f-dob-wrap">
                 <label for="f-dob">Date of birth</label>
                 <input type="date" id="f-dob" max="@DateTime.Today.ToString("yyyy-MM-dd")">
@@ -93,6 +111,10 @@
             <div class="field field-comment"><label for="f-note">Comment</label>
                 <input id="f-note" maxlength="500" placeholder="optional note" autocomplete="off"></div>
             <datalist id="damOptions"></datalist>
+        </div>
+        <div class="goat-opening-vacc panel-note" id="f-opening-vacc" hidden style="margin:12px 0 0 0;padding:12px;border:1px solid var(--line);border-radius:10px">
+            <div class="small muted" style="margin:0 0 10px 0">Already vaccinated? Enter the last dose date so reminders stay accurate (optional).</div>
+            <div class="add-grid goat-add-grid" id="f-opening-vacc-grid"></div>
         </div>
         <div class="goat-intake-preg panel-note" id="f-preg-intake" hidden style="margin:12px 0 0 0;padding:12px;border:1px solid var(--line);border-radius:10px">
             <div class="small muted" style="margin:0 0 10px 0">She is pregnant when you bought her — record cross and scan so due dates work.</div>
@@ -128,6 +150,9 @@
                     <option value="age:90:180">3–6 months</option>
                     <option value="age:180:365">6–12 months</option>
                     <option value="age:365:99999">Over 1 year</option>
+                </optgroup>
+                <optgroup label="Watch list">
+                    <option value="new:21" @(Model.Filter == "new:21" ? "selected" : null)>New arrivals (21 days)</option>
                 </optgroup>
                 <optgroup label="By status">
                     <option value="st:kid" @(Model.Filter == "st:kid" ? "selected" : null)>Kids</option>
@@ -315,6 +340,7 @@
                         else
                         {<span class="age-m" title="Bought goat without a date of birth">age unknown</span>}</td>
                     <td class="c-status" data-label="Status"><span class="chip @g.StatusCssClass">@g.StatusDisplay</span>
+                        @if (g.NewArrivalVaccinate) { <span class="chip chip-exp" title="Record PPR, CCPP, FMD and Deworming">New arrival – vaccinate</span> }
                         @if (g.HealthState != GoatHealthState.Healthy)
                         {<span class="chip chip-urgent">@g.HealthDisplay</span>}
                         @if (!string.IsNullOrEmpty(g.BreedingHint))

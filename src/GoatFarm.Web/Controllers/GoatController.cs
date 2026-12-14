@@ -117,6 +117,15 @@ public class GoatController : Controller
         {
             return Json(await _goatService.CreateAsync(model, cancellationToken));
         }
+        catch (FarmAccountOverdraftException ex)
+        {
+            return StatusCode(StatusCodes.Status409Conflict, new
+            {
+                error = ex.Message,
+                requiresOverdraftConfirmation = true,
+                projectedBalance = ex.ProjectedBalance
+            });
+        }
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { error = ex.Message });

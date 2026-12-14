@@ -26,6 +26,10 @@ public class FinanceController : Controller
     private readonly DuplicateMoneyCheck _duplicateMoney;
     private readonly IApprovalService _approvalService;
     private readonly IPermissionService _permissionService;
+    private readonly IAuditService _audit;
+
+    private string UserId => User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+    private string UserDisplay => User?.Identity?.Name ?? UserId;
 
     public FinanceController(
         IFinanceService financeService,
@@ -34,7 +38,8 @@ public class FinanceController : Controller
         IDoubleEntryGuardService doubleEntryGuard,
         DuplicateMoneyCheck duplicateMoney,
         IApprovalService approvalService,
-        IPermissionService permissionService)
+        IPermissionService permissionService,
+        IAuditService audit)
     {
         _financeService = financeService;
         _ledgerService = ledgerService;
@@ -43,6 +48,7 @@ public class FinanceController : Controller
         _duplicateMoney = duplicateMoney;
         _approvalService = approvalService;
         _permissionService = permissionService;
+        _audit = audit;
     }
 
     [HttpGet]
@@ -208,8 +214,17 @@ public class FinanceController : Controller
     public async Task<IActionResult> RecordPayrollPayment([FromBody] RecordPayrollPaymentViewModel model, CancellationToken cancellationToken)
     {
         if (!ModelState.IsValid) return BadRequest(ModelState);
-        var result = await _financeService.RecordPayrollPaymentAsync(model, cancellationToken);
-        return result.Success ? Json(result) : BadRequest(new { error = result.Message });
+        try
+        {
+            var result = await _financeService.RecordPayrollPaymentAsync(model, cancellationToken);
+            if (!result.Success) return BadRequest(new { error = result.Message });
+            if (model.ConfirmOverdraft)
+                await _audit.LogAsync(FarmTabs.Finance, AuditAction.Create,
+                    $"Below-zero payroll: {model.OverdraftReason}", UserId, UserDisplay, cancellationToken: cancellationToken);
+            return Json(result);
+        }
+        catch (FarmAccountOverdraftException ex) { return OverdraftResult(ex); }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
     [HttpGet]
@@ -281,7 +296,16 @@ public class FinanceController : Controller
             _duplicateMoney, model.ConfirmPossibleDuplicate, model.Date, model.Amount, null,
             MoneyDuplicateTabs.Expense, null, cancellationToken);
         if (expenseDup is not null) return expenseDup;
-        try { return Json(await _financeService.AddExpenseAsync(model, cancellationToken)); }
+        try
+        {
+            var result = await _financeService.AddExpenseAsync(model, cancellationToken);
+            if (model.ConfirmOverdraft)
+                await _audit.LogAsync(FarmTabs.Finance, AuditAction.Create,
+                    $"Below-zero expense ({model.Type}): {model.OverdraftReason}", UserId, UserDisplay,
+                    cancellationToken: cancellationToken);
+            return Json(result);
+        }
+        catch (FarmAccountOverdraftException ex) { return OverdraftResult(ex); }
         catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
@@ -293,6 +317,14 @@ public class FinanceController : Controller
             requiresConfirmation = ex.Severity == DoubleEntrySeverity.Warn
         });
 
+    private ObjectResult OverdraftResult(FarmAccountOverdraftException ex) =>
+        StatusCode(StatusCodes.Status409Conflict, new
+        {
+            error = ex.Message,
+            requiresOverdraftConfirmation = true,
+            projectedBalance = ex.ProjectedBalance
+        });
+
     [HttpPost]
     public async Task<IActionResult> AddOwnerInvestment([FromBody] CreateOwnerInvestmentViewModel model, CancellationToken cancellationToken)
     {
@@ -302,6 +334,7 @@ public class FinanceController : Controller
             MoneyDuplicateTabs.OwnerFunding, null, cancellationToken);
         if (fundingDup is not null) return fundingDup;
         try { return Json(await _financeService.AddOwnerInvestmentAsync(model, cancellationToken)); }
+        catch (FarmAccountOverdraftException ex) { return OverdraftResult(ex); }
         catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
@@ -357,8 +390,14 @@ public class FinanceController : Controller
         try
         {
             var result = await _financeService.UpdateExpenseAsync(id, model, cancellationToken);
-            return result is null ? NotFound() : Json(result);
+            if (result is null) return NotFound();
+            if (model.ConfirmOverdraft)
+                await _audit.LogAsync(FarmTabs.Finance, AuditAction.Update,
+                    $"Below-zero expense edit #{id} ({model.Type}): {model.OverdraftReason}", UserId, UserDisplay,
+                    cancellationToken: cancellationToken);
+            return Json(result);
         }
+        catch (FarmAccountOverdraftException ex) { return OverdraftResult(ex); }
         catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
@@ -525,5 +564,67 @@ public class FinanceController : Controller
             return ok ? Ok(new { success = true }) : NotFound();
         }
         catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> AddPartnerWithdrawal([FromBody] CreatePartnerWithdrawalViewModel model, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        try
+        {
+            var result = await _financeService.AddPartnerWithdrawalAsync(model, cancellationToken);
+            if (model.ConfirmOverdraft)
+                await _audit.LogAsync(FarmTabs.Finance, AuditAction.Create,
+                    $"Below-zero payment: {model.OverdraftReason}", UserId, UserDisplay, cancellationToken: cancellationToken);
+            return Json(result);
+        }
+        catch (FarmAccountOverdraftException ex) { return OverdraftResult(ex); }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> CloseFinanceMonth([FromBody] string monthKey, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(monthKey)) return BadRequest(new { error = "Enter month (yyyy-MM)." });
+        try
+        {
+            await _financeService.CloseFinanceMonthAsync(monthKey.Trim(), cancellationToken);
+            return Ok(new { success = true });
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> SaveMonthlyCashCount([FromBody] SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        try
+        {
+            await _financeService.SaveMonthlyCashCountAsync(model, cancellationToken);
+            return Json(await _financeService.BuildMonthlyCashCountAsync(model.Month, cancellationToken));
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> ReopenFinanceMonth([FromBody] ReopenFinanceMonthViewModel model, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        await _financeService.ReopenFinanceMonthAsync(model.Month.Trim(), cancellationToken);
+        await _audit.LogAsync(FarmTabs.Finance, AuditAction.Update,
+            $"Re-opened month {model.Month}: {model.Reason.Trim()}", UserId, UserDisplay, cancellationToken: cancellationToken);
+        return Ok(new { success = true });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> PartnerPack(string? month, CancellationToken cancellationToken)
+    {
+        month ??= MonthHelper.CurrentMonthKey();
+        var page = await _financeService.GetFinancePageAsync(month, new FinancePageLoadOptions
+        {
+            IncludeTabRegisters = true,
+            IncludeIntegrityAndBalance = true
+        }, cancellationToken);
+        return View("PartnerPack", page);
     }
 }

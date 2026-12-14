@@ -48,6 +48,7 @@ public class FinanceMoneyAccountTests
         var svc = CreateService(db);
         await svc.AddOwnerInvestmentAsync(new CreateOwnerInvestmentViewModel
         {
+            Shareholder = "Shazib",
             Note = "Owner put in",
             Amount = 5000,
             Date = TestDb.Today,

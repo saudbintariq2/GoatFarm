@@ -4,6 +4,19 @@ namespace GoatFarm.Application.Common;
 public static class FinanceExpenseRules
 {
     public const string ManualVaccineType = "Vaccines";
+    public const string GoatPurchaseType = "Goat purchase";
+    public const string CostOfGoatsSoldType = "Cost of goats sold";
+    public const string PartnerWithdrawalType = "Partner withdrawal";
+    public const string LivestockLossDeathType = "Livestock loss – death";
+    public const string LivestockLossSlaughterType = "Livestock loss – slaughter";
+    public const string FeedLossAdjustmentType = "Feed loss / adjustment";
+
+    /// <summary>Cash out for partners — equity only, never P&amp;L.</summary>
+    public static bool IsPartnerEquityMovement(string? expenseType) =>
+        string.Equals(expenseType?.Trim(), PartnerWithdrawalType, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsCapitalGoatPurchase(string? expenseType) =>
+        string.Equals(expenseType?.Trim(), GoatPurchaseType, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsDuplicateVaccinePurchase(string? expenseType) =>
         string.Equals(expenseType?.Trim(), ManualVaccineType, StringComparison.OrdinalIgnoreCase);

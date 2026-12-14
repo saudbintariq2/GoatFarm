@@ -367,8 +367,13 @@ public partial class FinanceService
     {
         var livestock = GetLivestockValue();
         var goatCash = await _context.Expenses.AsNoTracking()
-            .Where(e => e.Type == "Goat purchase")
+            .Where(e => e.Type == FinanceExpenseRules.GoatPurchaseType
+                        && (e.SourceType == FinanceSourceTypes.GoatPurchase
+                            || e.SourceType == FinanceSourceTypes.GoatPurchaseBatch))
             .SumAsync(e => (decimal?)e.Amount, cancellationToken) ?? 0;
+        goatCash += await _context.SupplierPayables.AsNoTracking()
+            .Where(p => p.SourceType == FinanceSourceTypes.GoatPurchaseBatch && p.Status != PayableStatus.Void)
+            .SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0;
         var ownerLivestock = (await _context.OwnerInvestments.AsNoTracking()
             .Select(o => new { o.Amount, o.Note })
             .ToListAsync(cancellationToken))
@@ -649,7 +654,7 @@ public partial class FinanceService
 
         var monthKey = MonthHelper.CurrentMonthKey();
         var payrollOpen = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, monthKey, cancellationToken);
-        var (_, payablesOpen, loansOpen) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, cancellationToken);
+        var (_, payablesOpen, loansOpen) = await FinancePayablesBuilder.BuildAsync(_context, payrollOpen, null, cancellationToken);
         var totalLiabilities = payablesOpen + loansOpen;
 
         var cumulativeProfit = await GetCumulativeProfitAsync(cancellationToken);
@@ -787,7 +792,7 @@ public partial class FinanceService
 
         var currentKey = MonthHelper.CurrentMonthKey();
         var payrollNow = await FinancePayablesBuilder.PayrollOutstandingAsync(_context, currentKey, cancellationToken);
-        var (_, payablesNow, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollNow, cancellationToken);
+        var (_, payablesNow, _) = await FinancePayablesBuilder.BuildAsync(_context, payrollNow, null, cancellationToken);
 
         var rows = new List<FinanceMonthlyClosingRowViewModel>();
         for (var i = 5; i >= 0; i--)

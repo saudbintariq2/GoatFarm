@@ -47,6 +47,7 @@ public class LookupService : ILookupService
             });
         }
 
+        await MergeMissingLookupOptionsAsync(LookupSettingKeys.FundingShareholders, LookupConstants.FundingShareholders, cancellationToken);
         await MergeMissingLookupOptionsAsync(LookupSettingKeys.HealthStates, LookupConstants.HealthStates, cancellationToken);
         await MergeMissingLookupOptionsAsync(LookupSettingKeys.ProjectCategories, LookupConstants.ProjectCategories, cancellationToken);
         await MergeMissingLookupOptionsAsync(LookupSettingKeys.CapexCostTypes, LookupConstants.CapexCostTypes, cancellationToken);

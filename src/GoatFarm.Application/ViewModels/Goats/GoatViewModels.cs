@@ -68,6 +68,7 @@ public class GoatViewModel
     public string? ArchivedReason { get; set; }
     public string? ArchivedDateDisplay { get; set; }
     public int KiddingsBeforePurchase { get; set; }
+  public bool NewArrivalVaccinate { get; set; }
     public string? HerdBreedingStatus { get; set; }
     public string? HerdBreedingStatusCss { get; set; }
     public string? HerdNextJob { get; set; }
@@ -142,6 +143,10 @@ public class CreateGoatViewModel
     [Range(0, double.MaxValue)]
     public decimal PurchasePrice { get; set; }
 
+    /// <summary>§1.3 — transport / commission (capital, not monthly expense).</summary>
+    [Range(0, double.MaxValue)]
+    public decimal PurchaseExtraCost { get; set; }
+
     [Required(ErrorMessage = "Please pick the date")]
     public DateOnly EventDate { get; set; }
 
@@ -169,6 +174,32 @@ public class CreateGoatViewModel
     public bool CreateKiddingRecord { get; set; }
 
     public int? PaidFromAccountId { get; set; }
+
+    /// <summary>farm_account | partner | credit — required when Source=Bought and PurchasePrice &gt; 0.</summary>
+    [StringLength(20)]
+    public string? PurchasePayment { get; set; }
+
+    [StringLength(100)]
+    public string? PurchasePartnerName { get; set; }
+
+    [StringLength(100)]
+    public string? PurchaseSupplierName { get; set; }
+
+    /// <summary>§1.4 — receipt / invoice shared by several goats in one payment.</summary>
+    [StringLength(80)]
+    public string? PurchaseReceiptRef { get; set; }
+
+    /// <summary>Total cash/credit for the whole receipt (first goat on the receipt only).</summary>
+    [Range(0, double.MaxValue)]
+    public decimal PurchaseBatchPaymentTotal { get; set; }
+
+    public bool ConfirmOverdraft { get; set; }
+
+    [StringLength(300)]
+    public string? OverdraftReason { get; set; }
+
+    /// <summary>Optional opening doses when adding a goat (vaccine name → date).</summary>
+    public IReadOnlyDictionary<string, DateOnly>? OpeningVaccinations { get; set; }
 
     /// <summary>Bought doe marked pregnant on intake — cross and scan details.</summary>
     public DateOnly? IntakeMatedDate { get; set; }
@@ -251,6 +282,8 @@ public class HerdPageViewModel
     public string? Search { get; set; }
     public PaginationViewModel Pagination { get; set; } = new();
     public CreateGoatViewModel NewGoat { get; set; } = new() { EventDate = DateOnly.FromDateTime(DateTime.Today) };
+    /// <summary>Repeat “All goats” vaccines — optional last-dose dates on add-goat.</summary>
+    public IReadOnlyList<string> OpeningVaccineNames { get; set; } = [];
 }
 
 public class HerdTreatmentRowViewModel

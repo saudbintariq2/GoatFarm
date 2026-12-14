@@ -190,12 +190,11 @@ public class FinancePhaseFnTests
         var db = TestDb.Create();
         db.MoneyAccounts.Add(new MoneyAccount { Name = "Bank", Kind = MoneyAccountKind.Bank, IsActive = true, OpeningBalance = 0 });
         db.Goats.Add(new Goat { Tag = "S-1", Breed = "Tedda", Gender = GoatGender.Female, PurchasePrice = 800, Source = GoatSource.Bought });
-        db.Expenses.Add(new Expense { Type = "Goat purchase", Amount = 800, Date = TestDb.Today });
         db.OwnerInvestments.Add(new OwnerInvestment
         {
             Amount = 800,
             Date = TestDb.Today,
-            Note = "Opening herd · Livestock contribution (non-cash)",
+            Note = "Shazib · Livestock in kind · S-1",
             IsNonCash = true
         });
         await db.SaveChangesAsync();

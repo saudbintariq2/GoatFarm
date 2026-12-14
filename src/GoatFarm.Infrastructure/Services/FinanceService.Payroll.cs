@@ -76,6 +76,9 @@ public partial class FinanceService
         if (account is null)
             return new PayrollPaymentResultViewModel { Success = false, Message = "Choose an active Cash/Bank account." };
 
+        EnsureOverdraftReason(model.ConfirmOverdraft, model.OverdraftReason);
+        await _cashMovement.ValidateOutflowAsync(model.AccountId, model.Amount, model.ConfirmOverdraft, cancellationToken);
+
         var tx = new LedgerTransaction
         {
             Date = model.Date,
