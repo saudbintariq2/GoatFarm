@@ -623,7 +623,7 @@ public partial class FinanceService
         var month = MonthHelper.CurrentMonthKey();
         var page = await GetFinancePageAsync(month, new FinancePageLoadOptions
         {
-            IncludeTabRegisters = true,
+            IncludeTabRegisters = false,
             IncludeIntegrityAndBalance = false
         }, cancellationToken);
         var bs = await BuildBalanceSheetAsync(page, cancellationToken);
@@ -811,7 +811,7 @@ public partial class FinanceService
             else
             {
                 ap = payables.Where(p => p.Date < end && p.Status is PayableStatus.Open or PayableStatus.Partial
-                                         && !p.Description.StartsWith("Loan", StringComparison.OrdinalIgnoreCase))
+                                         && !(p.Description?.StartsWith("Loan", StringComparison.OrdinalIgnoreCase) ?? false))
                     .Sum(p => p.Amount - p.PaidAmount);
             }
             rows.Add(new FinanceMonthlyClosingRowViewModel

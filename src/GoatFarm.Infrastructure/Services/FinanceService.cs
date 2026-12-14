@@ -587,6 +587,13 @@ public partial class FinanceService : IFinanceService
         bool confirmOverdraft = false) =>
         _cashMovement.SyncAsync(reference, date, amount, accountId, kind, category, notes, cancellationToken, confirmOverdraft);
 
+    private async Task EnrichBalanceSheetTotalsAsync(FinancePageViewModel page, CancellationToken cancellationToken)
+    {
+        page.ProjectSpend = await _context.ProjectExpenditures.AsNoTracking().SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0;
+        page.FixedAssetRegisterValue = await _context.FixedAssetRegisters.AsNoTracking().SumAsync(a => (decimal?)a.Cost, cancellationToken) ?? 0;
+        page.FeedStockValue = await _feedService.GetFeedStockBookValueAsync(cancellationToken);
+    }
+
     private async Task EnrichAccountingAsync(FinancePageViewModel page, DateOnly monthStart, DateOnly monthEnd, bool includeTabRegisters, CancellationToken cancellationToken)
     {
         var trendStart = monthStart.AddMonths(-5);
@@ -633,6 +640,7 @@ public partial class FinanceService : IFinanceService
         }
         page.Trend = trend;
 
+        await EnrichBalanceSheetTotalsAsync(page, cancellationToken);
         if (!includeTabRegisters)
         {
             page.Sales ??= [];
@@ -714,7 +722,7 @@ public partial class FinanceService : IFinanceService
         var capex = capexEntities.Select(p => new CapexRowViewModel
         {
             DateDisplay = p.Date.ToString("yyyy-MM-dd"),
-            Name = p.Project.Name,
+            Name = p.Project?.Name ?? "(project removed)",
             Type = p.CostType ?? p.Description,
             Supplier = p.Vendor,
             Amount = p.Amount,
@@ -831,9 +839,6 @@ public partial class FinanceService : IFinanceService
         }
 
         page.Capex = capex.Concat(assetCapex).OrderByDescending(x => x.DateDisplay).ToList();
-        page.ProjectSpend = await _context.ProjectExpenditures.AsNoTracking().SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0;
-        page.FixedAssetRegisterValue = await _context.FixedAssetRegisters.AsNoTracking().SumAsync(a => (decimal?)a.Cost, cancellationToken) ?? 0;
-        page.FeedStockValue = await _feedService.GetFeedStockBookValueAsync(cancellationToken);
         page.GoatsBoughtMonth = await _context.Goats.AsNoTracking()
             .Where(g => g.Source != GoatSource.Born && g.EventDate >= monthStart && g.EventDate < monthEnd)
             .SumAsync(g => (decimal?)g.PurchasePrice, cancellationToken) ?? 0;
