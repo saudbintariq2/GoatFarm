@@ -96,6 +96,21 @@ public class FinanceMoneyAccountTests
     }
 
     [Fact]
+    public async Task GetIntegrityCheck_UnlinkedFundingWithNullNote_DoesNotThrow()
+    {
+        var db = TestDb.Create();
+        await SeedBankAsync(db);
+        db.OwnerInvestments.Add(new OwnerInvestment { Note = "", Amount = 100, Date = TestDb.Today });
+        await db.SaveChangesAsync();
+        var svc = CreateService(db);
+
+        var check = await svc.GetIntegrityCheckAsync();
+
+        Assert.Equal(1, check.UnlinkedFundingCount);
+        Assert.Contains(check.Issues, i => i.Code == "UNLINKED_FUNDING" && i.Message.Contains("—"));
+    }
+
+    [Fact]
     public async Task SetOpeningBalance_LocksAndBlocksSecondChange()
     {
         var db = TestDb.Create();

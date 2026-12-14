@@ -21,8 +21,9 @@
     var profit = income - expense;
     var sh1 = shareholders.ElementAtOrDefault(0) ?? "Shareholder 1";
     var sh2 = shareholders.ElementAtOrDefault(1) ?? "Shareholder 2";
-    (string Who, string Kind, string Purpose) SplitFunding(string note)
+    (string Who, string Kind, string Purpose) SplitFunding(string? note)
     {
+        if (string.IsNullOrEmpty(note)) return ("", "", "");
         const string top = " · Monthly top-up · ";
         const string cap = " · Capital investment · ";
         var i = note.IndexOf(top, StringComparison.Ordinal);
@@ -32,8 +33,8 @@
         return ("", "", note);
     }
     decimal FundingFor(string name) => Model.FundingHistory.Where(o => SplitFunding(o.Note).Who == name).Sum(o => o.Amount);
-    var topups = Model.FundingHistory.Where(o => o.Note.Contains("Monthly top-up", StringComparison.Ordinal)).Sum(o => o.Amount);
-    var capFunding = Model.FundingHistory.Where(o => !o.Note.Contains("Monthly top-up", StringComparison.Ordinal)).Sum(o => o.Amount);
+    var topups = Model.FundingHistory.Where(o => o.Note?.Contains("Monthly top-up", StringComparison.Ordinal) == true).Sum(o => o.Amount);
+    var capFunding = Model.FundingHistory.Where(o => !(o.Note?.Contains("Monthly top-up", StringComparison.Ordinal) == true)).Sum(o => o.Amount);
     var monthNumber = range.Start.Month;
     var yearNumber = range.Start.Year;
     var spent = Model.ExpenseLines
@@ -334,7 +335,7 @@
     <div class="stat"><div class="stat-label lbl">Total sales</div><div class="stat-val num">@DisplayHelper.FormatRs(salesMonth.Sum(s => s.Amount))</div><div class="stat-sub lbl">This month · recognized revenue</div></div>
     <div class="stat"><div class="stat-label lbl">Amount received</div><div class="stat-val num">@DisplayHelper.FormatRs(salesMonth.Sum(s => s.Received))</div><div class="stat-sub lbl">Against this month's sales</div></div>
     <div class="stat"><div class="stat-label lbl">Receivables</div><div class="stat-val num">@DisplayHelper.FormatRs(receivables)</div><div class="stat-sub lbl">Customer outstanding</div></div>
-    <div class="stat"><div class="stat-label lbl">Open invoices</div><div class="stat-val num">@Model.Sales.Count(s => s.Due > 0)</div><div class="stat-sub lbl">Unpaid or part-paid</div></div>
+    <div class="stat"><div class="stat-label lbl">Open invoices</div><div class="stat-val num">@(Model.Sales ?? []).Count(s => s.Due > 0)</div><div class="stat-sub lbl">Unpaid or part-paid</div></div>
 </div>
 <div class="panel"><div class="panel-head"><h2>Add invoice / credit sale</h2><span class="sub">for sales not already created in Products or Herd</span></div><div class="panel-body">
     <div class="note" style="margin-bottom:12px"><b>Use this for a new sale invoice.</b> Total sale is recognized once; unpaid balance becomes a receivable.</div>
@@ -352,8 +353,8 @@
 </div></div>
 <div class="panel"><div class="panel-head"><h2>Sales register</h2><span class="sub">milk, products, live goats and recorded invoices</span></div><div class="panel-body table-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Sale</th><th>Customer</th><th>Status</th><th class="num-cell">Amount</th><th class="num-cell">Received</th><th class="num-cell">Due</th><th class="hide-sm">Due date</th><th></th></tr></thead>
 <tbody id="accountSalesRows">
-@if (!Model.Sales.Any()) { <tr><td colspan="9" class="empty">No sales recorded yet.</td></tr> }
-@foreach (var s in Model.Sales)
+@if (!(Model.Sales ?? []).Any()) { <tr><td colspan="9" class="empty">No sales recorded yet.</td></tr> }
+@foreach (var s in Model.Sales ?? [])
 {
     <tr>
         <td>@s.DateDisplay</td>
@@ -375,8 +376,8 @@
     <div class="note" style="margin-bottom:12px"><b>Receivable is not extra income.</b> Receiving the balance later only settles what the customer owes.</div>
     <div class="table-wrap"><table class="tbl"><thead><tr><th>Customer</th><th>Product / invoice</th><th class="num-cell">Original sale</th><th class="num-cell">Outstanding</th><th>Age / due</th><th></th></tr></thead>
     <tbody id="receivableRows">
-    @if (!Model.Sales.Any(s => s.Due > 0)) { <tr><td colspan="6" class="empty">No outstanding customer receivables.</td></tr> }
-    @foreach (var s in Model.Sales.Where(s => s.Due > 0))
+    @if (!(Model.Sales ?? []).Any(s => s.Due > 0)) { <tr><td colspan="6" class="empty">No outstanding customer receivables.</td></tr> }
+    @foreach (var s in (Model.Sales ?? []).Where(s => s.Due > 0))
     {
         <tr><td><b>@s.Customer</b></td><td>@s.Kind</td><td class="num-cell">@DisplayHelper.FormatRs(s.Amount)</td><td class="num-cell"><b>@DisplayHelper.FormatRs(s.Due)</b></td><td>@(s.DueDate ?? "No due date")</td>
         <td>@if (s.Source == "invoice") { <button type="button" class="btn btn-sm" data-receive-invoice="@s.Id" data-due="@s.Due.ToString(CultureInfo.InvariantCulture)">Receive payment</button> }</td></tr>

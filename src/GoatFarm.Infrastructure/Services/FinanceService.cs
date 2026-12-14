@@ -644,6 +644,9 @@ public partial class FinanceService : IFinanceService
         if (!includeTabRegisters)
         {
             page.Sales ??= [];
+            page.FundingHistory = await _context.OwnerInvestments.AsNoTracking().OrderByDescending(o => o.Date)
+                .Select(o => new OwnerInvestmentViewModel { Id = o.Id, Note = o.Note, Amount = o.Amount, Date = o.Date })
+                .ToListAsync(cancellationToken);
             return;
         }
 

@@ -62,7 +62,7 @@ public partial class FinanceService
                 {
                     Severity = "critical",
                     Code = "UNLINKED_FUNDING",
-                    Message = $"Owner funding Rs {o.Amount:N0} on {o.Date:yyyy-MM-dd} has no Cash/Bank movement ({Truncate(o.Note, 60)})."
+                    Message = $"Owner funding Rs {o.Amount:N0} on {o.Date:yyyy-MM-dd} has no Cash/Bank movement ({Truncate(o.Note ?? "", 60)})."
                 });
             }
         }
@@ -723,8 +723,11 @@ public partial class FinanceService
         return map;
     }
 
-    private static string Truncate(string text, int max) =>
-        text.Length <= max ? text : text[..max] + "…";
+    private static string Truncate(string? text, int max)
+    {
+        if (string.IsNullOrEmpty(text)) return "—";
+        return text.Length <= max ? text : text[..max] + "…";
+    }
 
     private static bool IsLivestockFundingNote(string? note)
     {
