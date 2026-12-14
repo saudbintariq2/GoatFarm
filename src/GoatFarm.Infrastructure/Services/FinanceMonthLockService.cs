@@ -30,8 +30,15 @@ public sealed class FinanceMonthLockService
             .FirstOrDefaultAsync(s => s.Key == SettingKey, cancellationToken);
         if (row is null || string.IsNullOrWhiteSpace(row.Value))
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var list = JsonSerializer.Deserialize<List<string>>(row.Value) ?? [];
-        return list.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var list = JsonSerializer.Deserialize<List<string>>(row.Value) ?? [];
+            return list.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (JsonException)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     public async Task EnsureEditableAsync(DateOnly date, CancellationToken cancellationToken = default)
@@ -84,8 +91,15 @@ public sealed class FinanceMonthLockService
             .FirstOrDefaultAsync(s => s.Key == CashCountSettingKey, cancellationToken);
         if (row is null || string.IsNullOrWhiteSpace(row.Value))
             return new Dictionary<string, FinanceMonthCashCount>(StringComparer.OrdinalIgnoreCase);
-        return JsonSerializer.Deserialize<Dictionary<string, FinanceMonthCashCount>>(row.Value)
-               ?? new Dictionary<string, FinanceMonthCashCount>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, FinanceMonthCashCount>>(row.Value)
+                   ?? new Dictionary<string, FinanceMonthCashCount>(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (JsonException)
+        {
+            return new Dictionary<string, FinanceMonthCashCount>(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     public async Task ReopenMonthAsync(string monthKey, CancellationToken cancellationToken = default)
