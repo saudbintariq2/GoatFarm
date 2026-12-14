@@ -492,7 +492,7 @@
                             @foreach (var g in Model.RecentGoats)
                             {
                                 <tr>
-                                    <td><a asp-controller="Goat" asp-action="Index" asp-route-search="@g.Tag">@g.Tag</a></td>
+                                    <td><a asp-controller="Goat" asp-action="Index" asp-route-q="@g.Tag">@g.Tag</a></td>
                                     <td>@g.Breed</td>
                                     <td>@g.Status</td>
                                     <td>@g.WhenDisplay</td>

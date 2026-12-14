@@ -54,6 +54,28 @@ public class FinanceOverviewStabilityTests
     }
 
     [Fact]
+    public async Task Dashboard_DoesNotThrow_WithOrphanKiddingRecord()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Bank", Kind = MoneyAccountKind.Bank, OpeningBalance = 0, IsActive = true });
+        db.KiddingRecords.Add(new KiddingRecord { DoeId = 9_999, KiddingDate = TestDb.Today, LiveKids = 2 });
+        await db.SaveChangesAsync();
+
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var metrics = TestFarmMetrics.Create(db, goats);
+        var feed = new FeedService(db, goats, new MilkService(db), metrics);
+        var finance = new FinanceService(db, feed, new MilkService(db), new VaccineService(db));
+        var stats = new StatisticsService(
+            goats, feed, finance, new MilkService(db), new VaccineService(db),
+            new ReminderService(db), new BreedingService(db, goats, feed, metrics),
+            new LedgerService(db), new StubApprovalService(), metrics, db,
+            new MemoryCache(new MemoryCacheOptions()));
+
+        var dash = await stats.GetDashboardAsync(MonthHelper.CurrentMonthKey());
+        Assert.NotNull(dash.TodayAtFarm);
+    }
+
+    [Fact]
     public async Task Dashboard_DoesNotThrow_WithMilkInTankAndMilkNamedProductSale()
     {
         var db = TestDb.Create();

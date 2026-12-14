@@ -145,11 +145,20 @@ public class StatisticsService : IStatisticsService
             .ToList();
         topAlerts.InsertRange(0, storedAlerts);
 
-        var productStockValue = await ComputeProductStockValueAsync(milk.LitersLeft, cancellationToken);
+        decimal productStockValue;
+        try
+        {
+            productStockValue = await ComputeProductStockValueAsync(milk.LitersLeft, cancellationToken);
+        }
+        catch
+        {
+            // Never take down the dashboard if stock valuation fails (e.g. provider-specific LINQ).
+            productStockValue = 0;
+        }
 
         var activities = await BuildRecentActivitiesAsync(today, cancellationToken);
 
-        var recentSales = finance.Incomes
+        var recentSales = (finance.Incomes ?? [])
             .OrderByDescending(i => i.Date)
             .Take(5)
             .Select(i => new DashboardLedgerRowViewModel
@@ -163,7 +172,7 @@ public class StatisticsService : IStatisticsService
             })
             .ToList();
 
-        var recentExpenses = finance.Expenses
+        var recentExpenses = (finance.Expenses ?? [])
             .OrderByDescending(e => e.Date)
             .Take(5)
             .Select(e => new DashboardLedgerRowViewModel
@@ -285,6 +294,7 @@ public class StatisticsService : IStatisticsService
             .ToListAsync(cancellationToken);
         foreach (var k in recentBirths)
         {
+            if (k.Doe is null) continue;
             items.Add(new DashboardTodayItemViewModel
             {
                 Icon = "🍼",
@@ -303,12 +313,13 @@ public class StatisticsService : IStatisticsService
             .ToListAsync(cancellationToken);
         foreach (var t in openTreatments)
         {
+            if (t.Goat is null) continue;
             items.Add(new DashboardTodayItemViewModel
             {
                 Icon = "💊",
                 Text = $"{t.Goat.Tag} on treatment — {t.Medicine}",
                 Subtext = t.Diagnosis,
-                Href = $"/Goat?tag={Uri.EscapeDataString(t.Goat.Tag)}",
+                Href = $"/Goat?q={Uri.EscapeDataString(t.Goat.Tag)}",
                 Tone = "var(--amber)"
             });
         }
