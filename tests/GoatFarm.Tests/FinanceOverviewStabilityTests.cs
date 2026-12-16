@@ -1,6 +1,7 @@
 using GoatFarm.Application.Common;
 using GoatFarm.Application.Interfaces;
 using GoatFarm.Application.ViewModels.Finance;
+using GoatFarm.Domain.Constants;
 using GoatFarm.Domain.Entities;
 using GoatFarm.Domain.Enums;
 using GoatFarm.Infrastructure.Persistence;
@@ -51,6 +52,41 @@ public class FinanceOverviewStabilityTests
         var page = await svc.GetFinancePageAsync("2026-12", FinancePageLoadOptions.Overview);
         Assert.Equal("2026-12", page.Month);
         Assert.Empty(page.ClosedFinanceMonths);
+    }
+
+    [Fact]
+    public async Task Dashboard_DoesNotThrow_WithLandRentRecurringCost()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Bank", Kind = MoneyAccountKind.Bank, OpeningBalance = 0, IsActive = true });
+        db.RecurringCosts.Add(new RecurringCost
+        {
+            Name = "Land rent (cultivated land)",
+            Amount = 240_000,
+            Period = RecurringCostPeriod.Year
+        });
+        db.FeedPurchases.Add(new FeedPurchase
+        {
+            FeedType = FeedTypes.Fodder,
+            Kg = 100,
+            Amount = 5000,
+            PaidAmount = 5000,
+            Date = TestDb.Today
+        });
+        await db.SaveChangesAsync();
+
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var metrics = TestFarmMetrics.Create(db, goats);
+        var feed = new FeedService(db, goats, new MilkService(db), metrics);
+        var finance = new FinanceService(db, feed, new MilkService(db), new VaccineService(db));
+        var stats = new StatisticsService(
+            goats, feed, finance, new MilkService(db), new VaccineService(db),
+            new ReminderService(db), new BreedingService(db, goats, feed, metrics),
+            new LedgerService(db), new StubApprovalService(), metrics, db,
+            new MemoryCache(new MemoryCacheOptions()));
+
+        var dash = await stats.GetDashboardAsync(MonthHelper.CurrentMonthKey());
+        Assert.True(dash.FeedCostMonthly >= 0);
     }
 
     [Fact]

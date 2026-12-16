@@ -828,7 +828,7 @@ public partial class FinanceService : IFinanceService
 
         var inKindGoats = await _context.OwnerInvestments.AsNoTracking()
             .Where(o => o.IsNonCash && o.Amount > 0 && o.Date >= monthStart && o.Date < monthEnd
-                        && o.Note != null && o.Note.Contains("Livestock in kind", StringComparison.Ordinal))
+                        && o.Note != null && o.Note.Contains("Livestock in kind"))
             .ToListAsync(cancellationToken);
         foreach (var o in inKindGoats)
         {

@@ -187,10 +187,11 @@ public partial class FinanceService
     {
         if (!recurring.Name.Contains("land rent", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(false);
+        // Prefix is always lowercase from Feed — avoid StringComparison (Npgsql cannot translate it).
         return _context.Expenses.AsNoTracking().AnyAsync(
             e => e.Date >= from && e.Date < endExclusive &&
                  e.Comment != null &&
-                 e.Comment.StartsWith("fodder_pool:rent:", StringComparison.OrdinalIgnoreCase),
+                 e.Comment.StartsWith("fodder_pool:rent:"),
             cancellationToken);
     }
 
