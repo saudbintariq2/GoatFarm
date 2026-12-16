@@ -48,6 +48,7 @@ public static class SettingsSeedHelper
         }
 
         await context.SaveChangesAsync(cancellationToken);
+        await FinanceLegacyPartnerHeal.HealAsync(context, cancellationToken);
     }
 
     private static bool HasValidRolePermissions(string json)

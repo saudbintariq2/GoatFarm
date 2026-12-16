@@ -309,6 +309,7 @@ public partial class FinanceService
         await RemoveOrphanDuplicateTransportExpensesAsync(cancellationToken);
         await _cashMovement.CoalesceDuplicateRowsAsync(cancellationToken);
         await EmployeeSalaryPayableSync.SyncAllAsync(_context, cancellationToken);
+        await FinanceLegacyPartnerHeal.HealAsync(_context, cancellationToken);
         await _feedService.RebuildFeedStockAsync(cancellationToken);
         return await GetIntegrityCheckAsync(cancellationToken);
     }

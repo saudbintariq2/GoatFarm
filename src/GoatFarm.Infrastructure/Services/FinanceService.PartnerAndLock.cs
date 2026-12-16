@@ -167,8 +167,8 @@ public partial class FinanceService
             var withdrawn = withdrawals.Where(w =>
                     string.Equals(PartnerFromNote(w.Comment), p.Name, StringComparison.OrdinalIgnoreCase))
                 .Sum(w => w.Amount);
-            var profitShare = monthProfit > 0 ? monthProfit * (p.SharePercent / 100m) : 0;
-            var profitAllTime = cumulativeProfit > 0 ? cumulativeProfit * (p.SharePercent / 100m) : 0;
+            var profitShare = monthProfit * (p.SharePercent / 100m);
+            var profitAllTime = cumulativeProfit * (p.SharePercent / 100m);
             rows.Add(new PartnerEquityRowViewModel
             {
                 Name = p.Name,

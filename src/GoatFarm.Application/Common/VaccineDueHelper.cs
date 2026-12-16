@@ -21,9 +21,18 @@ public static class VaccineDueHelper
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
         var ageDays = HerdRules.AgeDays(g, today);
+        var hasDose = log.Any(l => l.GoatId == g.Id && l.VaccineId == v.Id);
 
         if (v.MinAgeDays is int minAge && minAge > 0 && (ageDays is null || ageDays < minAge))
-            return null;
+        {
+            // Bought goats often have no birth date — still due for first dose on all-herd repeat vaccines.
+            var unknownAgeNewArrival = ageDays is null && !hasDose
+                                       && v.Scope == VaccineScope.All
+                                       && v.RuleType == VaccineRuleType.Repeat
+                                       && g.Status != GoatStatus.Kid;
+            if (!unknownAgeNewArrival)
+                return null;
+        }
 
         return v.RuleType switch
         {

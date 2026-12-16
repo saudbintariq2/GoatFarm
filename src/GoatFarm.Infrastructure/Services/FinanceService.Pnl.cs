@@ -91,21 +91,7 @@ public partial class FinanceService
             .SumAsync(v => (decimal?)v.Amount, cancellationToken) ?? 0;
         AddExpense("Vaccines bought", vaccines);
         var staff = await _context.Employees.AsNoTracking().ToListAsync(cancellationToken);
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        var currentMonthStart = new DateOnly(today.Year, today.Month, 1);
-        decimal salaries = 0;
-        if (hasActivity && endExclusive > from)
-        {
-            var salaryBills = await _context.SupplierPayables.AsNoTracking()
-                .Where(p => p.SourceType == FinanceSourceTypes.EmployeeSalary
-                            && p.Date >= from && p.Date < endExclusive
-                            && p.Status != PayableStatus.Void)
-                .SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0;
-            var isHistoricalMonth = from < currentMonthStart;
-            salaries = salaryBills > 0 || isHistoricalMonth
-                ? salaryBills
-                : StaffSalaryAccrual.ForRange(staff, from, endExclusive.AddDays(-1));
-        }
+        var salaries = await ComputeSalariesForRangeAsync(staff, from, endExclusive, cancellationToken);
 
         AddExpense("Salaries", salaries);
         var recurringRows = await _context.RecurringCosts.AsNoTracking().ToListAsync(cancellationToken);
@@ -196,6 +182,61 @@ public partial class FinanceService
                  e.Comment != null &&
                  e.Comment.StartsWith("fodder_pool:rent:"),
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Month P&amp;L and all-time profit use the same salary source: synced salary bills when present,
+    /// otherwise roster accrual for the current month only (Sandeel 16 Dec 2026 #1).
+    /// </summary>
+    private async Task<decimal> ComputeSalariesForRangeAsync(
+        IReadOnlyList<Employee> staff,
+        DateOnly from,
+        DateOnly endExclusive,
+        CancellationToken cancellationToken)
+    {
+        if (endExclusive <= from || staff.Count == 0)
+            return 0;
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var currentMonthStart = new DateOnly(today.Year, today.Month, 1);
+
+        var salaryBills = await _context.SupplierPayables.AsNoTracking()
+            .Where(p => p.Status != PayableStatus.Void
+                        && p.Date >= new DateOnly(from.Year, from.Month, 1)
+                        && p.Date < endExclusive)
+            .Where(p => p.SourceType == FinanceSourceTypes.EmployeeSalary
+                        || (p.SourceType == null && p.Description != null && p.Description.StartsWith("Salary ")))
+            .Select(p => new { p.Date.Year, p.Date.Month, p.Amount })
+            .ToListAsync(cancellationToken);
+
+        decimal SumBills(int year, int month) => salaryBills
+            .Where(b => b.Year == year && b.Month == month)
+            .Sum(b => b.Amount);
+
+        decimal total = 0;
+        var cursor = new DateOnly(from.Year, from.Month, 1);
+        var lastDay = endExclusive.AddDays(-1);
+        var lastMonth = new DateOnly(lastDay.Year, lastDay.Month, 1);
+
+        while (cursor <= lastMonth)
+        {
+            var monthEndEx = cursor.AddMonths(1);
+            var sliceFrom = cursor < from ? from : cursor;
+            var sliceEndEx = monthEndEx < endExclusive ? monthEndEx : endExclusive;
+            if (sliceFrom < sliceEndEx
+                && await MonthHasPostedActivityAsync(sliceFrom, sliceEndEx, cancellationToken))
+            {
+                var monthBills = SumBills(cursor.Year, cursor.Month);
+                if (monthBills > 0.01m)
+                    total += monthBills;
+                else if (cursor >= currentMonthStart)
+                    total += StaffSalaryAccrual.ForMonth(staff, cursor);
+            }
+
+            cursor = cursor.AddMonths(1);
+        }
+
+        return total;
     }
 
     /// <summary>Whole calendar months count exactly; any other range is prorated by days.</summary>
