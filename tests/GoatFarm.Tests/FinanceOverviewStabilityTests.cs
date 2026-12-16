@@ -55,6 +55,34 @@ public class FinanceOverviewStabilityTests
     }
 
     [Fact]
+    public async Task Dashboard_DoesNotThrow_WithOnlyCapitalGoatPurchaseExpense()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Bank", Kind = MoneyAccountKind.Bank, OpeningBalance = 0, IsActive = true });
+        db.Expenses.Add(new Expense
+        {
+            Type = FinanceExpenseRules.GoatPurchaseType,
+            Amount = 50_000,
+            Date = TestDb.Today,
+            Comment = "batch test"
+        });
+        await db.SaveChangesAsync();
+
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var metrics = TestFarmMetrics.Create(db, goats);
+        var feed = new FeedService(db, goats, new MilkService(db), metrics);
+        var finance = new FinanceService(db, feed, new MilkService(db), new VaccineService(db));
+        var stats = new StatisticsService(
+            goats, feed, finance, new MilkService(db), new VaccineService(db),
+            new ReminderService(db), new BreedingService(db, goats, feed, metrics),
+            new LedgerService(db), new StubApprovalService(), metrics, db,
+            new MemoryCache(new MemoryCacheOptions()));
+
+        var dash = await stats.GetDashboardAsync(MonthHelper.CurrentMonthKey());
+        Assert.NotNull(dash.HerdStats);
+    }
+
+    [Fact]
     public async Task Dashboard_DoesNotThrow_WithLandRentRecurringCost()
     {
         var db = TestDb.Create();

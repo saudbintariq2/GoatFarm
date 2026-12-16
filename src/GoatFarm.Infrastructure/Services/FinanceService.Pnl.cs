@@ -170,8 +170,11 @@ public partial class FinanceService
             return true;
         if (await _context.LedgerTransactions.AsNoTracking().AnyAsync(t => t.Date >= from && t.Date < endExclusive, cancellationToken))
             return true;
+        // IsCapitalGoatPurchase cannot run inside EF — compare case-insensitively in SQL instead.
+        var capitalGoatType = FinanceExpenseRules.GoatPurchaseType.ToLower();
         if (await _context.Expenses.AsNoTracking().AnyAsync(
-                e => e.Date >= from && e.Date < endExclusive && !FinanceExpenseRules.IsCapitalGoatPurchase(e.Type), cancellationToken))
+                e => e.Date >= from && e.Date < endExclusive && e.Type.ToLower() != capitalGoatType,
+                cancellationToken))
             return true;
         if (await _context.OwnerInvestments.AsNoTracking().AnyAsync(o => o.Date >= from && o.Date < endExclusive, cancellationToken))
             return true;
