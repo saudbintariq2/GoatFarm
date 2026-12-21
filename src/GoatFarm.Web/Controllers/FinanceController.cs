@@ -59,7 +59,10 @@ public class FinanceController : Controller
         ViewBag.ExpenseTypes = await _lookupService.GetListAsync(LookupSettingKeys.ExpenseTypes, cancellationToken);
         ViewBag.AssetTypes = await _lookupService.GetListAsync(LookupSettingKeys.AssetTypes, cancellationToken);
         ViewBag.SaleTypes = await _lookupService.GetListAsync(LookupSettingKeys.SaleTypes, cancellationToken);
-        ViewBag.FundingShareholders = await _lookupService.GetListAsync(LookupSettingKeys.FundingShareholders, cancellationToken);
+        var fundingPartners = await _financeService.GetActiveFundingPartnerNamesAsync(cancellationToken);
+        ViewBag.FundingShareholders = fundingPartners.Count > 0
+            ? fundingPartners
+            : await _lookupService.GetListAsync(LookupSettingKeys.FundingShareholders, cancellationToken);
         var tab = Request.Query["tab"].ToString();
         tab = string.IsNullOrWhiteSpace(tab) ? "overview" : tab;
         tab = tab switch
@@ -583,13 +586,14 @@ public class FinanceController : Controller
     }
 
     [HttpPost]
-    public async Task<IActionResult> CloseFinanceMonth([FromBody] string monthKey, CancellationToken cancellationToken)
+    public async Task<IActionResult> CloseFinanceMonth([FromBody] CloseFinanceMonthRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(monthKey)) return BadRequest(new { error = "Enter month (yyyy-MM)." });
+        if (request is null || string.IsNullOrWhiteSpace(request.Month))
+            return BadRequest(new { error = "Enter month (yyyy-MM)." });
         try
         {
-            await _financeService.CloseFinanceMonthAsync(monthKey.Trim(), cancellationToken);
-            return Ok(new { success = true });
+            await _financeService.CloseFinanceMonthAsync(request, cancellationToken);
+            return Ok(new { success = true, closedMonths = await _financeService.GetClosedFinanceMonthsAsync(cancellationToken) });
         }
         catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }

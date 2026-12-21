@@ -454,7 +454,13 @@
       : confirm('Close ' + key + '?');
     if (!ok) return;
     try {
-      await post('/Finance/CloseFinanceMonth', key);
+      await post('/Finance/CloseFinanceMonth', {
+        month: key,
+        farmCashCounted: +document.getElementById('cc-cash')?.value || 0,
+        bankStatementBalance: +document.getElementById('cc-bank')?.value || 0,
+        note: document.getElementById('cc-note')?.value?.trim() || ''
+      });
+      farmNotify('Month ' + key + ' closed — edits are blocked until an admin re-opens it.', 'success');
       reload();
     } catch (e) { farmNotify(e.message); }
   });

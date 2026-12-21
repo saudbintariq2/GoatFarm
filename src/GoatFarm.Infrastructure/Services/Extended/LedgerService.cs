@@ -192,8 +192,12 @@ public class LedgerService : ILedgerService
     {
         LedgerTransaction row;
         if (model.Id is > 0)
+        {
             row = await _context.LedgerTransactions.FirstAsync(t => t.Id == model.Id, cancellationToken);
+            await MonthLockGuard.EnsureEditableAsync(_context, row.Date, cancellationToken);
+        }
         else { row = new LedgerTransaction(); _context.LedgerTransactions.Add(row); }
+        await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
         row.Date = model.Date;
         row.Kind = model.Kind;
         row.AccountId = model.AccountId;
@@ -365,6 +369,7 @@ public class LedgerService : ILedgerService
         await _context.SaveChangesAsync(cancellationToken);
         if (model.ValidatePercentTotal)
             await EnsureProfitPartnersTotal100Async(cancellationToken);
+        await FinancePartnerSetup.SyncFundingShareholdersAsync(_context, cancellationToken);
         return new { id = row.Id };
     }
 
@@ -472,6 +477,7 @@ public class LedgerService : ILedgerService
         if (row is null) return false;
         if (!string.IsNullOrWhiteSpace(row.Reference))
             throw new InvalidOperationException("This movement was posted from another record. Change or delete that record instead.");
+        await MonthLockGuard.EnsureEditableAsync(_context, row.Date, cancellationToken);
         _context.LedgerTransactions.Remove(row);
         await _context.SaveChangesAsync(cancellationToken);
         return true;

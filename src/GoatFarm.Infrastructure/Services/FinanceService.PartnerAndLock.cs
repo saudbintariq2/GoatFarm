@@ -55,17 +55,39 @@ public partial class FinanceService
     public async Task<IReadOnlyList<string>> GetClosedFinanceMonthsAsync(CancellationToken cancellationToken = default) =>
         (await MonthLocks.LoadClosedMonthsAsync(cancellationToken)).OrderBy(m => m).ToList();
 
-    public async Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<string>> GetActiveFundingPartnerNamesAsync(CancellationToken cancellationToken = default) =>
+        await _context.ProfitSharePartners.AsNoTracking()
+            .Where(p => p.IsActive)
+            .OrderBy(p => p.Name)
+            .Select(p => p.Name)
+            .ToListAsync(cancellationToken);
+
+    public Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) =>
+        CloseFinanceMonthAsync(new CloseFinanceMonthRequest { Month = monthKey }, cancellationToken);
+
+    public async Task CloseFinanceMonthAsync(CloseFinanceMonthRequest request, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(request.Month))
+            throw new InvalidOperationException("Choose a month to close.");
         var integrity = await GetIntegrityCheckAsync(cancellationToken);
         if (integrity.CriticalCount > 0)
             throw new InvalidOperationException("Fix critical integrity issues before closing the month.");
-        var month = monthKey.Trim();
+        var month = request.Month.Trim();
+        await SaveMonthlyCashCountAsync(new SaveMonthlyCashCountViewModel
+        {
+            Month = month,
+            FarmCashCounted = request.FarmCashCounted,
+            BankStatementBalance = request.BankStatementBalance,
+            Note = request.Note?.Trim()
+        }, cancellationToken);
         var cashCount = await BuildMonthlyCashCountAsync(month, cancellationToken);
         if (Math.Abs(cashCount.CashVariance) > 1m || Math.Abs(cashCount.BankVariance) > 1m)
             throw new InvalidOperationException(
                 "Cash count must match the books (variance Rs 0) before closing. Post an adjustment or re-count.");
         await MonthLocks.CloseMonthAsync(month, cancellationToken);
+        var closed = await MonthLocks.LoadClosedMonthsAsync(cancellationToken);
+        if (!closed.Contains(month))
+            throw new InvalidOperationException("Month close did not save. Try again or contact support.");
     }
 
     public async Task SaveMonthlyCashCountAsync(SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default)
@@ -86,7 +108,8 @@ public partial class FinanceService
     public async Task<MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default)
     {
         var saved = await MonthLocks.GetCashCountAsync(month, cancellationToken);
-        var (cashBook, bankBook) = await FarmCashBankBookBalancesAsync(cancellationToken);
+        var (_, monthEndExclusive) = MonthHelper.GetMonthRange(month);
+        var (cashBook, bankBook) = await FarmCashBankBookBalancesAsOfAsync(monthEndExclusive, cancellationToken);
         return new MonthlyCashCountViewModel
         {
             FarmCashCounted = saved?.FarmCashCounted ?? 0,
@@ -99,15 +122,21 @@ public partial class FinanceService
         };
     }
 
-    private async Task<(decimal Cash, decimal Bank)> FarmCashBankBookBalancesAsync(CancellationToken cancellationToken)
+    private Task<(decimal Cash, decimal Bank)> FarmCashBankBookBalancesAsync(CancellationToken cancellationToken) =>
+        FarmCashBankBookBalancesAsOfAsync(DateOnly.MaxValue, cancellationToken);
+
+    private async Task<(decimal Cash, decimal Bank)> FarmCashBankBookBalancesAsOfAsync(
+        DateOnly endExclusive,
+        CancellationToken cancellationToken)
     {
         var accounts = await _context.MoneyAccounts.AsNoTracking().Where(a => a.IsActive).ToListAsync(cancellationToken);
         if (accounts.Count == 0) return (0, 0);
         var ids = accounts.Select(a => a.Id).ToHashSet();
         var balances = accounts.ToDictionary(a => a.Id, a => a.OpeningBalance);
         var tx = await _context.LedgerTransactions.AsNoTracking()
-            .Where(t => (t.AccountId != null && ids.Contains(t.AccountId.Value))
-                        || (t.CounterAccountId != null && ids.Contains(t.CounterAccountId.Value)))
+            .Where(t => t.Date < endExclusive
+                        && ((t.AccountId != null && ids.Contains(t.AccountId.Value))
+                            || (t.CounterAccountId != null && ids.Contains(t.CounterAccountId.Value))))
             .ToListAsync(cancellationToken);
         foreach (var t in tx)
         {

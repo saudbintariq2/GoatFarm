@@ -5337,7 +5337,10 @@ const GoatRecords = (() => {
           await showModal(data.error || 'Restore failed.');
           return;
         }
-        sessionStorage.setItem('goatToast', 'Backup restored successfully.');
+        const restoreMsg = data.partnerNote
+          ? 'Backup restored. ' + data.partnerNote
+          : 'Backup restored successfully.';
+        sessionStorage.setItem('goatToast', restoreMsg);
         location.href = '/Dashboard';
       } catch {
         await showModal('Restore failed — check your connection and try again.');

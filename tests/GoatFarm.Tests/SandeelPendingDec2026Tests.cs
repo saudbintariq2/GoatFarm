@@ -1,4 +1,6 @@
 using GoatFarm.Application.Common;
+using GoatFarm.Application.ViewModels.Finance;
+using GoatFarm.Application.ViewModels.Goats;
 using GoatFarm.Domain.Entities;
 using GoatFarm.Domain.Enums;
 using GoatFarm.Infrastructure.Persistence;
@@ -87,6 +89,68 @@ public class SandeelPendingDec2026Tests
         Assert.DoesNotContain(notes, n => n != null && n.Contains("Shareholder 1"));
         Assert.Equal(3, notes.Count(n => n != null && n.Contains("Opening herd")));
         Assert.Equal(1100, await db.OwnerInvestments.SumAsync(o => o.Amount));
+    }
+
+    [Fact]
+    public async Task CloseMonth_Persists_InAppSettings()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Cash", Kind = MoneyAccountKind.Cash, IsActive = true, OpeningBalance = 0 });
+        await db.SaveChangesAsync();
+        var finance = CreateFinance(db);
+        var integ = await finance.GetIntegrityCheckAsync();
+        Assert.Equal(0, integ.CriticalCount);
+        var month = "2026-11";
+        var books = await finance.BuildMonthlyCashCountAsync(month);
+        await finance.CloseFinanceMonthAsync(new CloseFinanceMonthRequest
+        {
+            Month = month,
+            FarmCashCounted = books.CashBookBalance,
+            BankStatementBalance = books.BankBookBalance
+        });
+        var closed = await finance.GetClosedFinanceMonthsAsync();
+        Assert.Contains(month, closed);
+        var setting = await db.AppSettings.SingleAsync(s => s.Key == FinanceMonthLockService.SettingKey);
+        Assert.Contains("2026-11", setting.Value);
+    }
+
+    [Fact]
+    public async Task ClosedMonth_BlocksGoatSale()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Farm Cash", Kind = MoneyAccountKind.Cash, IsActive = true, OpeningBalance = 50_000 });
+        db.Goats.Add(new Goat { Tag = "X-1", Gender = GoatGender.Female, Status = GoatStatus.Dry, Source = GoatSource.Born, EventDate = new DateOnly(2026, 11, 1) });
+        await db.SaveChangesAsync();
+        var cash = await db.MoneyAccounts.SingleAsync();
+        var goats = TestFarmMetrics.CreateGoatService(db);
+        var locks = new FinanceMonthLockService(db);
+        await locks.SaveCashCountAsync("2026-11", new FinanceMonthCashCount { FarmCashCounted = 50_000, BankStatementBalance = 0 });
+        await locks.CloseMonthAsync("2026-11");
+        var sale = await goats.RecordSaleAsync(new RecordSaleViewModel
+        {
+            Tag = "X-1",
+            Date = new DateOnly(2026, 11, 15),
+            Price = 10_000,
+            AccountId = cash.Id
+        });
+        Assert.False(sale.Success);
+        Assert.Contains("closed", sale.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Overview_RunningCosts_ExcludeCostOfGoatsSold()
+    {
+        var db = TestDb.Create();
+        db.MoneyAccounts.Add(new MoneyAccount { Name = "Cash", Kind = MoneyAccountKind.Cash, IsActive = true });
+        db.Expenses.Add(new Expense { Type = "Utilities", Amount = 39_077, Date = TestDb.Today });
+        db.Expenses.Add(new Expense { Type = FinanceExpenseRules.CostOfGoatsSoldType, Amount = 55_000, Date = TestDb.Today });
+        await db.SaveChangesAsync();
+        var finance = CreateFinance(db);
+        var month = MonthHelper.CurrentMonthKey();
+        var page = await finance.GetFinancePageAsync(month, FinancePageLoadOptions.Overview);
+        Assert.Equal(39_077, page.DisplayRunningExpense);
+        Assert.Equal(55_000, page.CostOfGoatsSoldMonthly);
+        Assert.Equal(94_077, page.DisplayExpense);
     }
 
     private static int DaysUntil(DateOnly date) =>

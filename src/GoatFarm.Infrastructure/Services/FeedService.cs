@@ -1240,6 +1240,7 @@ public class FeedService : IFeedService
 
     private async Task<FeedPurchaseViewModel> AddFeedPurchaseCoreAsync(CreateFeedPurchaseViewModel model, CancellationToken cancellationToken)
     {
+        await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
         await EnsurePurchasableFeedAsync(model.FeedType, cancellationToken);
         var mapped = MapPurchasePayment(model);
         var entity = new FeedPurchase
@@ -1289,6 +1290,8 @@ public class FeedService : IFeedService
         var entity = await _context.FeedPurchases.FindAsync([id], cancellationToken);
 
         if (entity is null) return null;
+        await MonthLockGuard.EnsureEditableAsync(_context, entity.Date, cancellationToken);
+        await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
         await EnsurePurchasableFeedAsync(model.FeedType, cancellationToken);
 
 
@@ -1362,6 +1365,7 @@ public class FeedService : IFeedService
 
         if (entity is null) return false;
 
+        await MonthLockGuard.EnsureEditableAsync(_context, entity.Date, cancellationToken);
         var feedType = entity.FeedType;
         await AdjustFeedStockAsync(entity.FeedType, -entity.Kg, cancellationToken: cancellationToken);
         await ReversePurchaseMoneyAsync(entity.Id, cancellationToken);

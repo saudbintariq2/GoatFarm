@@ -5,7 +5,7 @@ namespace GoatFarm.Application.Interfaces;
 public interface IBackupService
 {
     Task<object> ExportAsync(CancellationToken cancellationToken = default);
-    Task ImportAsync(string json, CancellationToken cancellationToken = default);
+    Task<string?> ImportAsync(string json, CancellationToken cancellationToken = default);
     /// <summary>Removes all farm operational data. Identity users, roles, and app settings are kept.</summary>
     Task ClearAllFarmDataAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<StoredBackupFileViewModel>> ListStoredBackupsAsync(CancellationToken cancellationToken = default);

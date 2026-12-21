@@ -15,6 +15,9 @@ public static class FinanceExpenseRules
     public static bool IsPartnerEquityMovement(string? expenseType) =>
         string.Equals(expenseType?.Trim(), PartnerWithdrawalType, StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsCostOfGoatsSold(string? expenseType) =>
+        string.Equals(expenseType?.Trim(), CostOfGoatsSoldType, StringComparison.OrdinalIgnoreCase);
+
     public static bool IsCapitalGoatPurchase(string? expenseType) =>
         string.Equals(expenseType?.Trim(), GoatPurchaseType, StringComparison.OrdinalIgnoreCase);
 

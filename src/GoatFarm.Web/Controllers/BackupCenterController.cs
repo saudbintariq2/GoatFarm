@@ -195,11 +195,11 @@ public class BackupCenterController : Controller
 
         var json = await reader.ReadToEndAsync(cancellationToken);
 
-        await _backup.ImportAsync(json, cancellationToken);
+        var partnerNote = await _backup.ImportAsync(json, cancellationToken);
 
         await _audit.LogAsync(FarmTabs.Backup, AuditAction.Import, "Farm restored from backup", UserId, UserDisplay, cancellationToken: cancellationToken);
 
-        return Ok(new { success = true });
+        return Ok(new { success = true, partnerNote });
 
     }
 

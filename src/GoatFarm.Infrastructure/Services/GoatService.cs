@@ -294,6 +294,9 @@ public class GoatService : IGoatService
 
     private async Task ApplyAsync(Goat goat, CreateGoatViewModel model, CancellationToken cancellationToken)
     {
+        await MonthLockGuard.EnsureEditableAsync(_context, model.EventDate, cancellationToken);
+        if (goat.Id > 0 && goat.EventDate != model.EventDate)
+            await MonthLockGuard.EnsureEditableAsync(_context, goat.EventDate, cancellationToken);
         var tag = model.Tag.Trim();
         if (string.IsNullOrEmpty(tag))
             throw new InvalidOperationException("Please enter a Tag / RFID ID");
@@ -1030,6 +1033,15 @@ public class GoatService : IGoatService
         if (goat is null)
             return new WeightDeathResultViewModel { Success = false, Message = "No live goat found with that tag." };
 
+        try
+        {
+            await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new WeightDeathResultViewModel { Success = false, Message = ex.Message };
+        }
+
         var ageDays = BreedingRules.AgeDays(goat, model.Date) is { } a ? Math.Max(0, a) : (int?)null;
         _context.DeathRecords.Add(new DeathRecord
         {
@@ -1093,6 +1105,15 @@ public class GoatService : IGoatService
     private async Task<WeightDeathResultViewModel> RecordSaleCoreAsync(
         RecordSaleViewModel model, CancellationToken cancellationToken)
     {
+        try
+        {
+            await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new WeightDeathResultViewModel { Success = false, Message = ex.Message };
+        }
+
         if (model.Price <= 0)
             return new WeightDeathResultViewModel { Success = false, Message = "Enter the sale price." };
 

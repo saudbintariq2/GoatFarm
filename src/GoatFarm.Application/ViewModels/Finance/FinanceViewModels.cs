@@ -216,6 +216,16 @@ public class CreatePartnerWithdrawalViewModel
     public string? OverdraftReason { get; set; }
 }
 
+public class CloseFinanceMonthRequest
+{
+    [Required]
+    public string Month { get; set; } = string.Empty;
+
+    public decimal FarmCashCounted { get; set; }
+    public decimal BankStatementBalance { get; set; }
+    public string? Note { get; set; }
+}
+
 public class ReopenFinanceMonthViewModel
 {
     [Required]
@@ -333,6 +343,9 @@ public class FinancePageViewModel
     public IReadOnlyList<OwnerInvestmentViewModel> FundingHistory { get; set; } = [];
     public decimal DisplayIncome { get; set; }
     public decimal DisplayExpense { get; set; }
+    /// <summary>Operating costs only — excludes cost of goats sold (COGS).</summary>
+    public decimal DisplayRunningExpense { get; set; }
+    public decimal CostOfGoatsSoldMonthly { get; set; }
     public decimal FeedStockValue { get; set; }
     public decimal ProjectSpend { get; set; }
     public decimal FixedAssetRegisterValue { get; set; }

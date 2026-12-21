@@ -40,8 +40,10 @@ public interface IFinanceService
     Task<ExpenseViewModel> AddPartnerWithdrawalAsync(CreatePartnerWithdrawalViewModel model, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> GetClosedFinanceMonthsAsync(CancellationToken cancellationToken = default);
     Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default);
+    Task CloseFinanceMonthAsync(CloseFinanceMonthRequest request, CancellationToken cancellationToken = default);
     Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default);
     Task SaveMonthlyCashCountAsync(SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default);
     Task<MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PartnerEquityRowViewModel>> GetPartnerEquityRowsAsync(decimal monthProfit, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> GetActiveFundingPartnerNamesAsync(CancellationToken cancellationToken = default);
 }

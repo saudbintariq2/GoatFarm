@@ -275,6 +275,7 @@ public class VaccineService : IVaccineService
 
     public async Task<VaccinePurchaseViewModel> AddVaccinePurchaseAsync(CreateVaccinePurchaseViewModel model, CancellationToken cancellationToken = default)
     {
+        await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
         var mapped = MapPurchasePayment(model);
         var entity = new VaccinePurchase
         {
@@ -301,6 +302,8 @@ public class VaccineService : IVaccineService
     {
         var entity = await _context.VaccinePurchases.FindAsync([id], cancellationToken);
         if (entity is null) return null;
+        await MonthLockGuard.EnsureEditableAsync(_context, entity.Date, cancellationToken);
+        await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
         var mapped = MapPurchasePayment(model);
         entity.Date = model.Date;
         entity.Name = model.Name.Trim();
@@ -325,6 +328,7 @@ public class VaccineService : IVaccineService
     {
         var entity = await _context.VaccinePurchases.FindAsync([id], cancellationToken);
         if (entity is null) return false;
+        await MonthLockGuard.EnsureEditableAsync(_context, entity.Date, cancellationToken);
         await ReversePurchaseMoneyAsync(entity.Id, cancellationToken);
         _context.VaccinePurchases.Remove(entity);
         await _context.SaveChangesAsync(cancellationToken);

@@ -1,6 +1,7 @@
 using GoatFarm.Application.Assistant;
 using GoatFarm.Application.Interfaces;
 using GoatFarm.Application.ViewModels.Assistant;
+using GoatFarm.Application.ViewModels.Finance;
 using GoatFarm.Application.ViewModels.Milk;
 using GoatFarm.Infrastructure.Configuration;
 using GoatFarm.Infrastructure.Services.Assistant;
@@ -341,6 +342,9 @@ public class AssistantServiceTests
         public Task<Application.ViewModels.Finance.ExpenseViewModel> AddPartnerWithdrawalAsync(Application.ViewModels.Finance.CreatePartnerWithdrawalViewModel model, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> GetClosedFinanceMonthsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
         public Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task CloseFinanceMonthAsync(CloseFinanceMonthRequest request, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<string>> GetActiveFundingPartnerNamesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
         public Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task SaveMonthlyCashCountAsync(Application.ViewModels.Finance.SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<Application.ViewModels.Finance.MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default) =>

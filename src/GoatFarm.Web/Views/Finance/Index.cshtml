@@ -17,8 +17,9 @@
     var plFrom = range.Start.ToString("yyyy-MM-dd");
     var plTo = range.EndExclusive.AddDays(-1).ToString("yyyy-MM-dd");
     var income = Model.DisplayIncome;
-    var expense = Model.DisplayExpense;
-    var profit = income - expense;
+    var expense = Model.DisplayRunningExpense;
+    var cogsMonth = Model.CostOfGoatsSoldMonthly;
+    var profit = Model.DisplayIncome - Model.DisplayExpense;
     var sh1 = shareholders.ElementAtOrDefault(0) ?? "Shareholder 1";
     var sh2 = shareholders.ElementAtOrDefault(1) ?? "Shareholder 2";
     (string Who, string Kind, string Purpose) SplitFunding(string? note)
@@ -40,6 +41,7 @@
     var monthNumber = range.Start.Month;
     var yearNumber = range.Start.Year;
     var spent = Model.ExpenseLines
+        .Where(x => !FinanceExpenseRules.IsCostOfGoatsSold(x.Label))
         .GroupBy(x => FinanceBudgetCategories.Normalize(x.Label), StringComparer.OrdinalIgnoreCase)
         .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
     if (Model.FeedUsedMonthly > 0)
@@ -88,6 +90,10 @@
 
 <div class="stats" id="finCards">
     <div class="stat"><div class="k-ico" style="background:var(--red-tint)">↑</div><div class="k-body"><div class="num">@DisplayHelper.FormatRs(expense)</div><div class="lbl"><span class="dot" style="background:var(--red)"></span>Total spent</div><div class="lbl" style="opacity:.75;font-weight:500">running costs this month</div></div></div>
+    @if (cogsMonth > 0)
+    {
+        <div class="stat"><div class="k-ico" style="background:var(--amber-tint)">◇</div><div class="k-body"><div class="num">@DisplayHelper.FormatRs(cogsMonth)</div><div class="lbl"><span class="dot" style="background:var(--amber)"></span>Cost of goats sold</div><div class="lbl" style="opacity:.75;font-weight:500">livestock COGS (not running costs)</div></div></div>
+    }
     <div class="stat"><div class="k-ico" style="background:var(--amber-tint)">◆</div><div class="k-body"><div class="num">@DisplayHelper.FormatRs(Model.OwnerInvestmentTotal)</div><div class="lbl"><span class="dot" style="background:var(--amber)"></span>Money you put in</div><div class="lbl" style="opacity:.75;font-weight:500">all-time funding (not sales)</div></div></div>
     <div class="stat"><div class="k-ico" style="background:var(--green-tint)">↓</div><div class="k-body"><div class="num">@DisplayHelper.FormatRs(income)</div><div class="lbl"><span class="dot" style="background:var(--green)"></span>Money in</div><div class="lbl" style="opacity:.75;font-weight:500">earned this month</div></div></div>
     @if (income > 0)
@@ -744,10 +750,16 @@
 </div>
 <div class="note" style="margin:8px 0 0">Books: Cash @DisplayHelper.FormatRs(cc.CashBookBalance)@(Math.Abs(cc.CashVariance) > 1 ? $" · variance {DisplayHelper.FormatRs(cc.CashVariance)}" : "") · Bank @DisplayHelper.FormatRs(cc.BankBookBalance)@(Math.Abs(cc.BankVariance) > 1 ? $" · variance {DisplayHelper.FormatRs(cc.BankVariance)}" : "")</div>
 <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-    <span class="breed">Month @(Model.ClosedFinanceMonths.Contains(Model.Month) ? "closed — edits blocked" : "open")</span>
+@{
+    var monthClosed = Model.ClosedFinanceMonths.Contains(Model.Month, StringComparer.OrdinalIgnoreCase);
+}
+    <span class="breed" data-fin-month>@Model.Month — Month @(monthClosed ? "closed — edits blocked" : "open")</span>
     <a class="btn btn-sm" href="@Url.Action("PartnerPack", "Finance", new { month = Model.Month })" target="_blank" rel="noopener">Partner pack (PDF)</a>
-    <button type="button" class="btn btn-sm btn-green" id="closeFinanceMonth">Close @Model.Month</button>
-    @if (Model.ClosedFinanceMonths.Contains(Model.Month))
+    @if (!monthClosed)
+    {
+        <button type="button" class="btn btn-sm btn-green" id="closeFinanceMonth">Close @Model.Month</button>
+    }
+    else
     {
         <button type="button" class="btn btn-sm btn-ghost" id="reopenFinanceMonth">Re-open month (admin)</button>
     }

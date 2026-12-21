@@ -416,6 +416,9 @@ public class AssistantToolTests
         public Task<ExpenseViewModel> AddPartnerWithdrawalAsync(CreatePartnerWithdrawalViewModel model, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> GetClosedFinanceMonthsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
         public Task CloseFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task CloseFinanceMonthAsync(CloseFinanceMonthRequest request, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<string>> GetActiveFundingPartnerNamesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
         public Task ReopenFinanceMonthAsync(string monthKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task SaveMonthlyCashCountAsync(SaveMonthlyCashCountViewModel model, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<MonthlyCashCountViewModel> BuildMonthlyCashCountAsync(string month, CancellationToken cancellationToken = default) => Task.FromResult(new MonthlyCashCountViewModel());

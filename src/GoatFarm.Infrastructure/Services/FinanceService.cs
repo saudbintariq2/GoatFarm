@@ -145,7 +145,13 @@ public partial class FinanceService : IFinanceService
             NewExpense = new CreateExpenseViewModel { Date = DateOnly.FromDateTime(DateTime.Today) },
             NewOwnerInvestment = new CreateOwnerInvestmentViewModel { Date = DateOnly.FromDateTime(DateTime.Today) },
             DisplayIncome = incTot,
-            DisplayExpense = expTot
+            DisplayExpense = expTot,
+            CostOfGoatsSoldMonthly = pnl.ExpenseLines
+                .Where(l => FinanceExpenseRules.IsCostOfGoatsSold(l.Label))
+                .Sum(l => l.Amount),
+            DisplayRunningExpense = expTot - pnl.ExpenseLines
+                .Where(l => FinanceExpenseRules.IsCostOfGoatsSold(l.Label))
+                .Sum(l => l.Amount)
         };
         await EnrichAccountingAsync(page, monthStart, monthEnd, options.IncludeTabRegisters, cancellationToken);
         page.PartnerEquity = await BuildPartnerEquityAsync(page.Profit, cancellationToken);
@@ -610,6 +616,10 @@ public partial class FinanceService : IFinanceService
 
         page.DisplayIncome = page.TotalIncome;
         page.DisplayExpense = page.TotalExpense;
+        page.CostOfGoatsSoldMonthly = page.ExpenseLines
+            .Where(l => FinanceExpenseRules.IsCostOfGoatsSold(l.Label))
+            .Sum(l => l.Amount);
+        page.DisplayRunningExpense = page.DisplayExpense - page.CostOfGoatsSoldMonthly;
         page.Profit = page.DisplayIncome - page.DisplayExpense;
         page.IsLoss = page.Profit < 0;
         page.ProfitNote = page.Profit >= 0 ? "you made money this month" : "costs were higher than income this month";

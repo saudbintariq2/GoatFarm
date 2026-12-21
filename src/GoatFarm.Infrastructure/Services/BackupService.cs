@@ -190,7 +190,7 @@ public partial class BackupService : Application.Interfaces.IBackupService
     /// Replaces all farm data with the backup contents. The file is validated first; the wipe and the import run in
     /// one database transaction, so a failure leaves the existing farm untouched.
     /// </summary>
-    public async Task ImportAsync(string json, CancellationToken cancellationToken = default)
+    public async Task<string?> ImportAsync(string json, CancellationToken cancellationToken = default)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -217,6 +217,7 @@ public partial class BackupService : Application.Interfaces.IBackupService
             await transaction.CommitAsync(ct);
         }, cancellationToken);
         _context.ChangeTracker.Clear();
+        return await FinancePartnerSetup.EnsureAfterRestoreAsync(_context, cancellationToken);
     }
 
     public async Task ClearAllFarmDataAsync(CancellationToken cancellationToken = default)
