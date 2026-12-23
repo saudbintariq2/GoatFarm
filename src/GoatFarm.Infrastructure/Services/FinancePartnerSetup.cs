@@ -16,6 +16,35 @@ internal static class FinancePartnerSetup
         ("Ummar", 20m)
     ];
 
+    /// <summary>Runs on every app startup — fixes empty/junk partner rows that block Profit sharing after restore or bad saves.</summary>
+    public static async Task EnsureValidProfitPartnersOnStartupAsync(GoatFarmDbContext db, CancellationToken cancellationToken = default)
+    {
+        var all = await db.ProfitSharePartners.ToListAsync(cancellationToken);
+        var junk = all.Where(p => string.IsNullOrWhiteSpace(p.Name)).ToList();
+        if (junk.Count > 0)
+        {
+            db.ProfitSharePartners.RemoveRange(junk);
+            await db.SaveChangesAsync(cancellationToken);
+            all = await db.ProfitSharePartners.ToListAsync(cancellationToken);
+        }
+
+        var activeNamed = all.Where(p => p.IsActive && !string.IsNullOrWhiteSpace(p.Name)).ToList();
+        var totalOk = activeNamed.Count > 0 && Math.Abs(activeNamed.Sum(p => p.SharePercent) - 100m) < 0.01m;
+        if (!totalOk && activeNamed.Count == 0)
+        {
+            if (all.Count > 0)
+            {
+                db.ProfitSharePartners.RemoveRange(all);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            await SeedDefaultPartnersAsync(db, cancellationToken);
+        }
+
+        await FinanceLegacyPartnerHeal.HealAsync(db, cancellationToken);
+        await SyncFundingShareholdersAsync(db, cancellationToken);
+    }
+
     public static async Task<string?> EnsureAfterRestoreAsync(GoatFarmDbContext db, CancellationToken cancellationToken = default)
     {
         var warnings = new List<string>();

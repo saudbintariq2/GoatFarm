@@ -99,11 +99,19 @@ public class LedgerService : ILedgerService
     public async Task<LedgerPageViewModel> GetAccountsOverviewAsync(CancellationToken cancellationToken = default)
     {
         var accounts = await GetAccountBalancesAsync(cancellationToken);
+        var partners = await _context.ProfitSharePartners.AsNoTracking().OrderBy(p => p.Id).ToListAsync(cancellationToken);
         return new LedgerPageViewModel
         {
             Month = MonthHelper.CurrentMonthKey(),
             Accounts = accounts.ToList(),
-            CashOnHand = accounts.Where(a => a.Kind == MoneyAccountKind.Cash.ToString()).Sum(a => a.Balance)
+            CashOnHand = accounts.Where(a => a.Kind == MoneyAccountKind.Cash.ToString()).Sum(a => a.Balance),
+            Partners = partners.Select(p => new ProfitPartnerRowViewModel
+            {
+                Id = p.Id,
+                Name = p.Name,
+                SharePercent = p.SharePercent,
+                IsActive = p.IsActive
+            }).ToList()
         };
     }
 
@@ -269,12 +277,17 @@ public class LedgerService : ILedgerService
     {
         SupplierPayable row;
         if (model.Id is > 0)
+        {
             row = await _context.SupplierPayables.FirstAsync(p => p.Id == model.Id, cancellationToken);
+            await MonthLockGuard.EnsureEditableAsync(_context, row.Date, cancellationToken);
+        }
         else
         {
             row = new SupplierPayable();
             _context.SupplierPayables.Add(row);
         }
+
+        await MonthLockGuard.EnsureEditableAsync(_context, model.Date, cancellationToken);
 
         if (model.Id is > 0
             && string.Equals(row.SourceType, FinanceSourceTypes.EmployeeSalary, StringComparison.Ordinal)
@@ -428,6 +441,9 @@ public class LedgerService : ILedgerService
     {
         var row = await _context.SupplierPayables.FirstOrDefaultAsync(p => p.Id == model.Id, cancellationToken)
             ?? throw new InvalidOperationException("Supplier bill was not found.");
+        await MonthLockGuard.EnsureEditableAsync(_context, row.Date, cancellationToken);
+        var paymentDate = model.Date == default ? DateOnly.FromDateTime(DateTime.Today) : model.Date;
+        await MonthLockGuard.EnsureEditableAsync(_context, paymentDate, cancellationToken);
         var open = Math.Max(0, row.Amount - row.PaidAmount);
         var pay = Math.Min(open, model.Amount);
         if (pay <= 0) throw new InvalidOperationException("Nothing is left to pay on this bill.");
@@ -466,6 +482,7 @@ public class LedgerService : ILedgerService
     {
         var row = await _context.SupplierPayables.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (row is null) return false;
+        await MonthLockGuard.EnsureEditableAsync(_context, row.Date, cancellationToken);
         _context.SupplierPayables.Remove(row);
         await _context.SaveChangesAsync(cancellationToken);
         return true;

@@ -1,6 +1,7 @@
 using GoatFarm.Application.Interfaces;
 using GoatFarm.Domain.Constants;
 using GoatFarm.Infrastructure.Identity;
+using GoatFarm.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -74,6 +75,7 @@ public static class DatabaseBootstrap
             }
 
             await SettingsSeedHelper.SeedDefaultsAsync(context, cancellationToken);
+            await FinancePartnerSetup.EnsureValidProfitPartnersOnStartupAsync(context, cancellationToken);
             await provider.GetRequiredService<ILookupService>().EnsureDefaultsAsync(cancellationToken);
 
             if (!isDevelopment &&

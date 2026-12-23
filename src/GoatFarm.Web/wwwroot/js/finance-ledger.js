@@ -44,6 +44,14 @@
 
   const rs = n => 'Rs ' + Math.round(+n || 0).toLocaleString('en-US');
 
+  const finRoot = document.getElementById('view-finance');
+  const closedMonths = new Set((finRoot?.dataset.closedMonths || '').split(',').map(s => s.trim()).filter(Boolean));
+  const financeMonth = finRoot?.dataset.financeMonth || '';
+  const monthLocked = dateStr => {
+    const key = dateStr && dateStr.length >= 7 ? dateStr.slice(0, 7) : financeMonth;
+    return closedMonths.has(key);
+  };
+
   const reloadTabs = new Set(['bank', 'salesar', 'budget', 'profitshare', 'tx', 'capexopex', 'capital']);
 
   document.querySelectorAll('#finance-tabs [data-fintab]').forEach(btn => {

@@ -3090,6 +3090,14 @@ const GoatRecords = (() => {
   }
 
   function initFinance() {
+  const finRoot = document.getElementById('view-finance');
+  const closedMonths = new Set((finRoot?.dataset.closedMonths || '').split(',').map(s => s.trim()).filter(Boolean));
+  const financeMonth = finRoot?.dataset.financeMonth || '';
+  const rowMonthLocked = dateStr => {
+    const key = dateStr && dateStr.length >= 7 ? dateStr.slice(0, 7) : financeMonth;
+    return closedMonths.has(key);
+  };
+
     let editingAssetId = null;
     let editingIncomeId = null;
     let editingExpenseId = null;
@@ -3619,12 +3627,17 @@ const GoatRecords = (() => {
       row.addEventListener('click', () => { if (FarmPerms.can('finance', 'edit')) loadAssetForEdit(row); });
     });
     document.querySelectorAll('#incomeRows tr.fin-income-row').forEach(row => {
-      row.addEventListener('click', () => { if (FarmPerms.can('finance', 'edit')) loadIncomeForEdit(row); });
+      row.addEventListener('click', () => {
+        if (!FarmPerms.can('finance', 'edit')) return;
+        if (row.classList.contains('fin-row-locked') || rowMonthLocked(row.dataset.date)) return;
+        loadIncomeForEdit(row);
+      });
     });
     document.querySelectorAll('#expenseRows tr.fin-expense-row').forEach(row => {
       row.addEventListener('click', () => {
         if (!FarmPerms.can('finance', 'edit')) return;
         if (row.dataset.fromFeed === '1') return;
+        if (row.classList.contains('fin-row-locked') || rowMonthLocked(row.dataset.date)) return;
         loadExpenseForEdit(row);
       });
     });

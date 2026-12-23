@@ -4,7 +4,9 @@ using GoatFarm.Application.ViewModels.Goats;
 using GoatFarm.Domain.Entities;
 using GoatFarm.Domain.Enums;
 using GoatFarm.Infrastructure.Persistence;
+using GoatFarm.Application.ViewModels.Ledger;
 using GoatFarm.Infrastructure.Services;
+using GoatFarm.Infrastructure.Services.Extended;
 using Microsoft.EntityFrameworkCore;
 
 namespace GoatFarm.Tests;
@@ -151,6 +153,39 @@ public class SandeelPendingDec2026Tests
         Assert.Equal(39_077, page.DisplayRunningExpense);
         Assert.Equal(55_000, page.CostOfGoatsSoldMonthly);
         Assert.Equal(94_077, page.DisplayExpense);
+    }
+
+    [Fact]
+    public async Task ProfitPartners_StartupHeal_RemovesBlankRows_AndSeedsSandeelDefaults()
+    {
+        var db = TestDb.Create();
+        db.ProfitSharePartners.Add(new ProfitSharePartner { Name = "", SharePercent = 0, IsActive = false });
+        await db.SaveChangesAsync();
+
+        await FinancePartnerSetup.EnsureValidProfitPartnersOnStartupAsync(db);
+
+        var active = await db.ProfitSharePartners.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.Name).ToListAsync();
+        Assert.Equal(3, active.Count);
+        Assert.Equal(100m, active.Sum(p => p.SharePercent));
+    }
+
+    [Fact]
+    public async Task DeletePayable_BlockedWhenBillMonthClosed()
+    {
+        var db = TestDb.Create();
+        db.AppSettings.Add(new AppSetting { Key = "Finance.ClosedMonths", Value = "[\"2026-11\"]" });
+        var bill = new SupplierPayable
+        {
+            SupplierName = "TEST",
+            Date = new DateOnly(2026, 11, 10),
+            Description = "Feed",
+            Amount = 1000
+        };
+        db.SupplierPayables.Add(bill);
+        await db.SaveChangesAsync();
+
+        var ledger = new LedgerService(db);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ledger.DeletePayableAsync(bill.Id));
     }
 
     private static int DaysUntil(DateOnly date) =>

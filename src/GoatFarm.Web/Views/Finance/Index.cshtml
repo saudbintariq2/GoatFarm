@@ -69,6 +69,11 @@
     var salesMonth = salesRegister.Where(s => s.DateDisplay.StartsWith(Model.Month)).ToList();
     var activePartners = ledger.Partners.Where(p => p.IsActive).ToList();
     var shareTotal = activePartners.Sum(p => p.SharePercent);
+    var monthClosed = Model.ClosedFinanceMonths.Contains(Model.Month, StringComparer.OrdinalIgnoreCase);
+    string RowMonthKey(string? dateDisplay) =>
+        string.IsNullOrEmpty(dateDisplay) || dateDisplay.Length < 7 ? Model.Month : dateDisplay[..7];
+    bool RowMonthLocked(string? dateDisplay) =>
+        Model.ClosedFinanceMonths.Contains(RowMonthKey(dateDisplay), StringComparer.OrdinalIgnoreCase);
     string Pane(string name) => tab == name ? "" : "display:none";
     string On(string name) => tab == name ? "active" : "";
     int Pct(decimal part, decimal total) => total <= 0 ? 0 : (int)Math.Round(part / total * 100m);
@@ -77,7 +82,7 @@
 <link rel="stylesheet" href="~/css/accounting.css" asp-append-version="true" />
 }
 
-<div id="view-finance" data-ledger-loaded="@((ViewBag.LedgerLoaded as bool?) == true ? "true" : "false")">
+<div id="view-finance" data-ledger-loaded="@((ViewBag.LedgerLoaded as bool?) == true ? "true" : "false")" data-finance-month="@Model.Month" data-month-closed="@(monthClosed ? "true" : "false")" data-closed-months="@string.Join(",", Model.ClosedFinanceMonths)">
 <div style="display:none" id="profitBanner" class="@(profit < 0 ? "loss" : "")">
     <span id="profitVal">@DisplayHelper.FormatRs(Math.Abs(profit))</span>
     <span id="profitNote">@Model.ProfitNote</span>
@@ -272,7 +277,7 @@
             <tr><td><span class="chip chip-inc">Milk sales</span><div class="name">@Model.MilkLitersSold.ToString("0.0") L · Products + milk register</div></td><td class="hide-sm"><span class="breed">this month</span></td><td></td><td class="num-cell">@DisplayHelper.FormatRs(Model.MilkIncome)</td></tr>
             @foreach (var i in Model.Incomes)
             {
-                <tr class="fin-row fin-income-row" data-id="@i.Id" data-type="@i.Type" data-date="@i.DateDisplay" data-amount="@i.Amount.ToString(CultureInfo.InvariantCulture)" data-comment="@i.Comment" data-account="@(i.AccountId?.ToString() ?? "")">
+                <tr class="fin-row fin-income-row@(RowMonthLocked(i.DateDisplay) ? " fin-row-locked" : "")" data-id="@i.Id" data-type="@i.Type" data-date="@i.DateDisplay" data-amount="@i.Amount.ToString(CultureInfo.InvariantCulture)" data-comment="@i.Comment" data-account="@(i.AccountId?.ToString() ?? "")">
                     <td><span class="chip chip-inc">@i.Type</span>@if (!string.IsNullOrEmpty(i.Comment)) { <div class="name">@i.Comment</div> }</td>
                     <td class="hide-sm"><span class="breed">@i.DateDisplay</span></td>
                     <td><span class="breed">@(i.AccountName ?? "—")</span></td>
@@ -281,14 +286,14 @@
             }
             <tr style="background:var(--green-tint)"><td style="font-weight:800">TOTAL RECEIVED</td><td class="hide-sm"></td><td></td><td class="num-cell" style="font-weight:800;color:var(--green-dark)">@DisplayHelper.FormatRs(income)</td></tr>
         </tbody></table>
-        <div class="add-grid" style="margin-top:14px;grid-template-columns:2fr 1fr 1fr 2fr">
+        <div class="add-grid fin-month-add" style="margin-top:14px;grid-template-columns:2fr 1fr 1fr 2fr;@(monthClosed ? "display:none" : "")">
             <div class="field"><label>Source</label><select id="i-type" data-lookup="Lookup.IncomeTypes">@foreach (var t in incomeTypes) { <option>@t</option> }</select></div>
             <div class="field"><label>Date</label><input type="date" id="i-date" value="@today"></div>
             <div class="field"><label>Amount (Rs)</label><input type="number" id="i-amt" min="0"></div>
             <div class="field"><label>Received into <span style="color:#8a261c">*</span></label><select id="i-account" required><option value="">Select Cash / Bank account…</option>@foreach (var a in ledger.Accounts.Where(a => a.IsActive)) { <option value="@a.Id">@a.Name · @DisplayHelper.FormatRs(a.Balance)</option> }</select></div>
             <div class="field field-comment"><label>Comment</label><input id="i-comment" placeholder="optional"></div>
         </div>
-        <div class="goat-form-actions">
+        <div class="goat-form-actions fin-month-add" style="@(monthClosed ? "display:none" : "")">
             <div class="goat-form-actions-left">
                 <button type="button" class="btn btn-green" id="addIncome">+ Add</button>
                 <button type="button" class="btn btn-ghost" id="cancelIncomeBtn" style="display:none">Cancel</button>
@@ -310,7 +315,7 @@
             <tr><td><span class="chip chip-exp">Vaccines bought</span><div class="name">auto from Vaccines</div></td><td class="hide-sm"><span class="breed">this month</span></td><td></td><td class="num-cell">@DisplayHelper.FormatRs(Model.VaccineBoughtMonthly)</td></tr>
             @foreach (var e in Model.Expenses)
             {
-                <tr class="fin-row fin-expense-row@(e.ReadOnlyFromFeed ? " fin-expense-feed" : "")" data-id="@e.Id" data-type="@e.Type" data-date="@e.DateDisplay" data-amount="@e.Amount.ToString(CultureInfo.InvariantCulture)" data-comment="@e.Comment" data-account="@(e.AccountId?.ToString() ?? "")" @(e.ReadOnlyFromFeed ? "data-from-feed=\"1\"" : null)>
+                <tr class="fin-row fin-expense-row@(e.ReadOnlyFromFeed ? " fin-expense-feed" : "")@(RowMonthLocked(e.DateDisplay) ? " fin-row-locked" : "")" data-id="@e.Id" data-type="@e.Type" data-date="@e.DateDisplay" data-amount="@e.Amount.ToString(CultureInfo.InvariantCulture)" data-comment="@e.Comment" data-account="@(e.AccountId?.ToString() ?? "")" @(e.ReadOnlyFromFeed ? "data-from-feed=\"1\"" : null)>
                     <td><span class="chip chip-exp">@e.Type</span>@if (e.ReadOnlyFromFeed) { <div class="name breed">from Feed › Green fodder cost</div> }@if (!string.IsNullOrEmpty(e.Comment)) { <div class="name">@e.Comment</div> }</td>
                     <td class="hide-sm"><span class="breed">@e.DateDisplay</span></td>
                     <td><span class="breed">@(e.AccountName ?? "—")</span></td>
@@ -319,14 +324,14 @@
             }
             <tr style="background:var(--red-tint)"><td style="font-weight:800">TOTAL COSTS</td><td class="hide-sm"></td><td></td><td class="num-cell" style="font-weight:800;color:#8a261c">@DisplayHelper.FormatRs(expense)</td></tr>
         </tbody></table>
-        <div class="add-grid" style="margin-top:14px;grid-template-columns:2fr 1fr 1fr 2fr">
+        <div class="add-grid fin-month-add" style="margin-top:14px;grid-template-columns:2fr 1fr 1fr 2fr;@(monthClosed ? "display:none" : "")">
             <div class="field"><label>Cost type</label><select id="e-type" data-lookup="Lookup.ExpenseTypes">@foreach (var t in expenseTypes) { <option>@t</option> }</select></div>
             <div class="field"><label>Date</label><input type="date" id="e-date" value="@today"></div>
             <div class="field"><label>Amount (Rs)</label><input type="number" id="e-amt" min="0"></div>
             <div class="field"><label>Paid from <span style="color:#8a261c">*</span></label><select id="e-account" required><option value="">Select Cash / Bank account…</option>@foreach (var a in ledger.Accounts.Where(a => a.IsActive)) { <option value="@a.Id">@a.Name · @DisplayHelper.FormatRs(a.Balance)</option> }</select></div>
             <div class="field field-comment"><label>Comment</label><input id="e-comment" placeholder="optional"></div>
         </div>
-        <div class="goat-form-actions">
+        <div class="goat-form-actions fin-month-add" style="@(monthClosed ? "display:none" : "")">
             <div class="goat-form-actions-left">
                 <button type="button" class="btn btn-green" id="addExpense">+ Add</button>
                 <button type="button" class="btn btn-ghost" id="cancelExpenseBtn" style="display:none">Cancel</button>
@@ -347,7 +352,8 @@
 </div>
 <div class="panel"><div class="panel-head"><h2>Add invoice / credit sale</h2><span class="sub">for sales not already created in Products or Herd</span></div><div class="panel-body">
     <div class="note" style="margin-bottom:12px"><b>Use this for a new sale invoice.</b> Total sale is recognized once; unpaid balance becomes a receivable.</div>
-    <div class="ar-entry-grid">
+    @if (monthClosed) { <div class="note" style="margin-bottom:12px"><b>@Model.Month is closed.</b> New invoices and payable edits are disabled.</div> }
+    <div class="ar-entry-grid fin-month-add" style="@(monthClosed ? "display:none" : "")">
         <div class="field"><label>Sale type</label><select id="ar-type" data-lookup="Lookup.SaleTypes">@foreach (var t in saleTypes) { <option>@t</option> }</select></div>
         <div class="field wide"><label>Customer</label><select id="ar-customer"><option value="">Select customer…</option>@foreach (var c in ledger.Customers) { <option value="@c.Id">@c.Name</option> }<option value="__add">＋ Add new customer…</option></select></div>
         <div class="field"><label>Invoice date</label><input id="ar-date" type="date" value="@today"></div>
@@ -374,8 +380,11 @@
         <td class="num-cell"><b>@DisplayHelper.FormatRs(s.Due)</b></td>
         <td class="hide-sm">@(s.DueDate ?? "—")</td>
         <td>
-            @if (s.Source == "invoice" && s.Due > 0) { <button type="button" class="btn btn-sm" data-receive-invoice="@s.Id" data-due="@s.Due.ToString(CultureInfo.InvariantCulture)">Receive</button> }
-            @if (s.Source == "invoice") { <button type="button" class="del" data-del-invoice="@s.Id">×</button> }
+            @if (!RowMonthLocked(s.DateDisplay))
+            {
+                @if (s.Source == "invoice" && s.Due > 0) { <button type="button" class="btn btn-sm" data-receive-invoice="@s.Id" data-due="@s.Due.ToString(CultureInfo.InvariantCulture)">Receive</button> }
+                @if (s.Source == "invoice") { <button type="button" class="del" data-del-invoice="@s.Id">×</button> }
+            }
         </td>
     </tr>
 }
@@ -388,7 +397,7 @@
     @foreach (var s in salesRegister.Where(s => s.Due > 0))
     {
         <tr><td><b>@s.Customer</b></td><td>@s.Kind</td><td class="num-cell">@DisplayHelper.FormatRs(s.Amount)</td><td class="num-cell"><b>@DisplayHelper.FormatRs(s.Due)</b></td><td>@(s.DueDate ?? "No due date")</td>
-        <td>@if (s.Source == "invoice") { <button type="button" class="btn btn-sm" data-receive-invoice="@s.Id" data-due="@s.Due.ToString(CultureInfo.InvariantCulture)">Receive payment</button> }</td></tr>
+        <td>@if (s.Source == "invoice" && !RowMonthLocked(s.DateDisplay)) { <button type="button" class="btn btn-sm" data-receive-invoice="@s.Id" data-due="@s.Due.ToString(CultureInfo.InvariantCulture)">Receive payment</button> }</td></tr>
     }
     </tbody></table></div>
 </div></div>
@@ -401,7 +410,8 @@
 </div>
 <div class="panel"><div class="panel-head"><h2>Supplier payables</h2></div><div class="panel-body">
     <div class="note" style="margin-bottom:12px"><b>Payables track what is owed.</b> Tick “Post to expenses” only when this cost is not already recorded, so it is not counted twice.</div>
-    <div class="add-grid" style="margin-bottom:14px">
+    @if (monthClosed) { <div class="note" style="margin-bottom:12px"><b>@Model.Month is closed.</b> Add, pay and delete are disabled until an admin re-opens the month.</div> }
+    <div class="add-grid fin-month-add" style="margin-bottom:14px;@(monthClosed ? "display:none" : "")">
         <div class="field"><label>Supplier</label><input id="ap-supplier" placeholder="Butcher / packaging / transporter…"></div>
         <div class="field"><label>Cost type</label><select id="ap-type" data-lookup="Lookup.ExpenseTypes">@foreach (var t in expenseTypes) { <option>@t</option> }</select></div>
         <div class="field"><label>Bill date</label><input id="ap-date" type="date" value="@today"></div>
@@ -412,7 +422,7 @@
         <div class="field"><label>Reference / note</label><input id="ap-note" placeholder="invoice / batch / delivery"></div>
         <div class="field"><label>&nbsp;</label><button type="button" class="btn btn-green" id="addPayable">+ Add bill</button></div>
     </div>
-    <label style="display:flex;gap:8px;align-items:center;margin:-4px 0 14px;font-size:12px"><input type="checkbox" id="ap-post-expense"> Post this bill to expenses now (leave off if already recorded from Feed, Transport or Vaccines)</label>
+    <label class="fin-month-add" style="display:flex;gap:8px;align-items:center;margin:-4px 0 14px;font-size:12px;@(monthClosed ? "display:none" : "")"><input type="checkbox" id="ap-post-expense"> Post this bill to expenses now (leave off if already recorded from Feed, Transport or Vaccines)</label>
     <div class="table-wrap"><table class="tbl"><thead><tr><th>Supplier</th><th>Bill / type</th><th class="hide-sm">Bill date</th><th class="hide-sm">Due</th><th class="num-cell">Amount</th><th class="num-cell">Paid</th><th class="num-cell">Outstanding</th><th>Status</th><th></th></tr></thead>
     <tbody id="payableRows">
     @if (!bills.Any()) { <tr><td colspan="9" class="empty">No supplier payables recorded.</td></tr> }
@@ -423,7 +433,7 @@
             <td><b>@p.SupplierName</b></td><td>@p.Description</td><td class="hide-sm">@p.DateDisplay</td><td class="hide-sm">@(p.DueDateDisplay ?? "—")</td>
             <td class="num-cell">@DisplayHelper.FormatRs(p.Amount)</td><td class="num-cell">@DisplayHelper.FormatRs(p.PaidAmount)</td><td class="num-cell"><b>@DisplayHelper.FormatRs(open)</b></td>
             <td><span class="chip">@p.Status</span></td>
-            <td>@if (open > 0 && p.CanPayFromUi && p.Id > 0) { <button type="button" class="btn btn-sm" data-pay-ap="@p.Id" data-due="@open.ToString(CultureInfo.InvariantCulture)">Pay</button> } @if (p.Id > 0) { <button type="button" class="del" data-del-ap="@p.Id">×</button> }</td>
+            <td>@if (!RowMonthLocked(p.DateDisplay)) { @if (open > 0 && p.CanPayFromUi && p.Id > 0) { <button type="button" class="btn btn-sm" data-pay-ap="@p.Id" data-due="@open.ToString(CultureInfo.InvariantCulture)">Pay</button> } @if (p.Id > 0) { <button type="button" class="del" data-del-ap="@p.Id">×</button> } }</td>
         </tr>
     }
     </tbody></table></div>
@@ -549,7 +559,7 @@
 @foreach (var l in loans)
 {
     var open = Math.Max(0, l.Amount - l.PaidAmount);
-    <tr><td><b>@l.SupplierName</b></td><td class="hide-sm">@l.Description</td><td class="num-cell">@DisplayHelper.FormatRs(open)</td><td><button type="button" class="del" data-del-ap="@l.Id">×</button></td></tr>
+    <tr><td><b>@l.SupplierName</b></td><td class="hide-sm">@l.Description</td><td class="num-cell">@DisplayHelper.FormatRs(open)</td><td>@if (!RowMonthLocked(l.DateDisplay)) { <button type="button" class="del" data-del-ap="@l.Id">×</button> }</td></tr>
 }
 </tbody></table>
 <div class="add-grid" style="margin-top:14px;grid-template-columns:1.4fr 1.4fr 1fr auto">
@@ -715,7 +725,7 @@
         <td>@move @if (linked) { <span class="chip">Auto-linked</span> }</td>
         <td>@(t.Notes ?? t.Category)</td>
         <td class="num-cell">@signed@DisplayHelper.FormatRs(t.Amount)</td>
-        <td>@if (!linked) { <button type="button" class="del" data-del-bank="@t.Id">×</button> } else { <span class="muted">Linked</span> }</td>
+        <td>@if (!linked && !RowMonthLocked(t.DateDisplay)) { <button type="button" class="del" data-del-bank="@t.Id">×</button> } else if (linked) { <span class="muted">Linked</span> }</td>
     </tr>
 }
 </tbody></table>
@@ -750,9 +760,6 @@
 </div>
 <div class="note" style="margin:8px 0 0">Books: Cash @DisplayHelper.FormatRs(cc.CashBookBalance)@(Math.Abs(cc.CashVariance) > 1 ? $" · variance {DisplayHelper.FormatRs(cc.CashVariance)}" : "") · Bank @DisplayHelper.FormatRs(cc.BankBookBalance)@(Math.Abs(cc.BankVariance) > 1 ? $" · variance {DisplayHelper.FormatRs(cc.BankVariance)}" : "")</div>
 <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-@{
-    var monthClosed = Model.ClosedFinanceMonths.Contains(Model.Month, StringComparer.OrdinalIgnoreCase);
-}
     <span class="breed" data-fin-month>@Model.Month — Month @(monthClosed ? "closed — edits blocked" : "open")</span>
     <a class="btn btn-sm" href="@Url.Action("PartnerPack", "Finance", new { month = Model.Month })" target="_blank" rel="noopener">Partner pack (PDF)</a>
     @if (!monthClosed)
@@ -860,7 +867,7 @@
 @if (!activePartners.Any()) { <tr><td colspan="3" class="empty">No active profit partners.</td></tr> }
 @foreach (var p in activePartners)
 {
-    var alloc = profit > 0 ? profit * (p.SharePercent / 100m) : 0;
+    var alloc = profit * (p.SharePercent / 100m);
     <tr><td><b>@p.Name</b></td><td class="num-cell">@p.SharePercent.ToString("0.##")%</td><td class="num-cell">@DisplayHelper.FormatRs(alloc)</td></tr>
 }
 </tbody></table>
